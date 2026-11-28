@@ -43,3 +43,6 @@ viz/
 # Per-session, per-machine — not shared across clones.
 .memory/
 pi/agent/mcp-auth.json
+
+# Local Proxmark client run artifacts (the client writes .proxmark3/ into its cwd)
+.proxmark3/

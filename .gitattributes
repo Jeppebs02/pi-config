@@ -7,3 +7,8 @@ pi/agent/settings.json filter=pi-local-packages
 # Shell scripts must stay LF even on autocrlf=true Windows checkouts —
 # CRLF breaks them in bash and trips shellcheck SC1017 on every line.
 *.sh text eol=lf
+
+# Proxmark / Pi extension sources must stay LF: this repo also runs on Linux.
+*.py text eol=lf
+*.ts text eol=lf
+*.md text eol=lf
