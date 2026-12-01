@@ -55,6 +55,20 @@
     },
     "cloudflare": {
       "url": "https://mcp.cloudflare.com/mcp"
+    },
+    "ida": {
+      "command": "/home/lain/.local/bin/idalib-mcp",
+      "args": [
+        "--stdio",
+        "--max-workers",
+        "4"
+      ]
+    },
+    "burp": {
+      "command": "/home/lain/.local/bin/burp-mcp",
+      "env": {
+        "BURP_API_KEY": "9f5a2ca0-cd8a-478c-a1c2-12cc96487493"
+      }
     }
   }
 }
