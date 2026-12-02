@@ -1,0 +1,76 @@
+# Engagement harness
+
+Enforcement for authorized testing engagements. Cyber rules apply only when an `engagement.yaml`
+is found from the working directory up to `$HOME`. Without one, this layer does nothing.
+
+**Status: phases 1 and 2 are built and tested. Phase 2 is NOT WIRED into Pi** (see "Wiring" below).
+
+## Activation model
+
+| Found | Result |
+|---|---|
+| No `engagement.yaml` from cwd up to `$HOME` | **inert**: normal Pi, nothing changes |
+| Nearest `engagement.yaml` with current render artifacts | **active**: allowlisted tools only, every egress gated |
+| Present but unusable (invalid, stale render, inside the repo, missing token env var, autonomous run with no UI) | **blocked**: every tool refused |
+
+If cwd is outside `$HOME`, only cwd is searched. The banner `ENGAGEMENT: <name> (<path>)` prints on start.
+
+## Per-engagement workflow
+
+1. Create a folder for the engagement, outside the repo. Put `engagement.yaml` in it, based on
+   `references/engagement.example.yaml`. The agent drafts it from the pasted RoE; you review it.
+2. Validate and render:
+   ```
+   python3 pi/agent/skills/cyber/engagement/scripts/validate.py <folder>/engagement.yaml
+   python3 pi/agent/skills/cyber/engagement/scripts/render.py <folder>/engagement.yaml [--nftables]
+   ```
+   Artifacts go to `<folder>/.engagement/`. Re-render after every manifest edit. A stale render blocks.
+3. Push the scope to Burp (dry run first):
+   ```
+   node pi/agent/skills/cyber/engagement/extension/src/burp-sync.ts <folder>
+   node pi/agent/skills/cyber/engagement/extension/src/burp-sync.ts <folder> --apply --fresh-project
+   ```
+
+## Startup checklist (every engagement)
+
+- [ ] Reviewed `engagement.yaml` against the RoE. `never_submit` and `authorized_only` are `true`.
+- [ ] `rules.automated_scanning` matches the RoE. For Pluto, `false`: no ffuf, sqlmap, nmap scanning, feroxbuster or Burp active scan / intruder / crawler.
+- [ ] Re-rendered after the last manifest edit (`render.py`).
+- [ ] **Fresh Burp project for this engagement.** burp-mcp cannot clear scope, so an old include stays unless the project is new.
+- [ ] Eyeballed Burp's **Target > Scope** tab. The API cannot list the current scope.
+- [ ] Set Burp's **Proxy > Drop out-of-scope requests** in the UI. The API cannot set it, so it is a manual step.
+- [ ] Export the variable named in `identity.token_env` in the shell that starts Pi. Never put the token in a file.
+- [ ] `burp-sync.ts --apply --fresh-project` reported every probe `ok`.
+
+## Rules the code enforces
+
+- **Scope:** default deny. Deny entries win. Wildcards match subdomains only.
+- **Egress through Burp (class B):** connection target and any Host header must agree, both in scope. Raw requests need exactly one Host header. Redirects are forced off. Batches are paced inside Burp.
+- **Rate:** one global token bucket (capacity 1, so no bursts, at least 1/rps apart). Scanners hold an exclusive slot with a heartbeat, so other egress waits while they run. Scanners get the tool's native rate flag too.
+- **Identity:** every request carries the identity headers. Burp gets them as arguments, raw requests as inserted header lines, exec tools as their own flags.
+- **Exec:** argv only, no shell. Per-tool flag allowlist: unknown flags are refused. Interpreters are not allowed.
+- **Burp tools:** class A (read/local) allowed. Class B gated. Everything else off: scanners, config-editing, direct-send tools, `render_response`, and anything unknown.
+- **Audit:** `<folder>/.engagement/audit.jsonl`, fsynced before each send. If the write fails, nothing is sent. Secrets are redacted.
+- **Refusals:** every refusal is audited with its reason.
+
+## Known limits (read these)
+
+- The exec policy is a per-tool flag allowlist, not a sandbox. The OS-level backstop (nftables, phase 5) is the containment for what the policy cannot see.
+- nmap is discovery only: no scripts, version detection or OS detection, because none of them can carry the identity header.
+- `request_sequence`, `modify_and_resend`, `send_via_proxy`, `helper_login` and the active-scan family are off. Each is listed with its reason in `burp-gate.ts`.
+- The Burp scope pattern format (`https://<host>/*`) and wildcard behaviour are unverified until Burp runs.
+- Identity token placement (appended to the fallback header value, or to the User-Agent) is an assumption to confirm against the program's requirement text.
+- Tokens passed as exec arguments are visible to same-user processes via `/proc` while the tool runs.
+
+## Wiring (not done yet)
+
+The extension is `extension/index.ts`. It is not in `pi/agent/extensions/`, so Pi does not load it.
+Wire it only after the live checks pass: run burp-mcp `/status` and `/scope/check` against a running Burp,
+confirm the pattern format, then symlink or copy `extension/` to `pi/agent/extensions/engagement/`.
+
+## Tests
+
+```
+cd pi/agent/skills/cyber/engagement/scripts && python3 -m unittest discover -s tests
+cd pi/agent/skills/cyber/engagement/extension && node --test tests/
+```

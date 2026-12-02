@@ -32,7 +32,7 @@ TOP_REQUIRED = ("program", "scope", "rules", "origin", "identity")
 TOP_OPTIONAL = ("oob_collab", "notes", "code")
 RULE_KEYS = (
     "rate_limit_rps", "autonomous", "human_directed", "never_submit",
-    "one_vuln_per_report", "social_eng", "dos", "own_accounts_only",
+    "one_vuln_per_report", "social_eng", "dos", "own_accounts_only", "automated_scanning",
 )
 SECRET_KEY = re.compile(r"token|secret|passw|api_?key|credential", re.I)
 SLUG = re.compile(r"[a-z0-9][a-z0-9-]{1,62}")
@@ -245,6 +245,7 @@ def _rules(v, errs):
         "social_eng": _bool(r.get("social_eng"), "rules.social_eng", errs),
         "dos": _bool(r.get("dos"), "rules.dos", errs),
         "own_accounts_only": _bool(r.get("own_accounts_only"), "rules.own_accounts_only", errs),
+        "automated_scanning": _bool(r.get("automated_scanning"), "rules.automated_scanning", errs),
     }
 
 

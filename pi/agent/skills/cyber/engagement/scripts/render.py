@@ -73,6 +73,7 @@ def _policy(m: dict, digest: str, nftables: bool) -> dict:
         "social_eng": r["social_eng"],
         "dos": r["dos"],
         "own_accounts_only": r["own_accounts_only"],
+        "automated_scanning": r["automated_scanning"],
         "on_unknown_asset": m["scope"]["on_unknown_asset"],
         "out_of_scope_classes": m["notes"]["out_of_scope_classes"],
         "mobile": {

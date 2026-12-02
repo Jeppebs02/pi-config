@@ -45,6 +45,7 @@ At least one web, backend, android or ios asset is required.
 | `social_eng` | bool | |
 | `dos` | bool | |
 | `own_accounts_only` | bool | |
+| `automated_scanning` | bool | `true` only if the RoE explicitly permits automated scanners. Gates ffuf, feroxbuster, sqlmap, nmap and Burp active scan / intruder / crawler. |
 
 ## origin
 | Key | Type | Notes |

@@ -21,7 +21,7 @@ def base_doc(**overrides) -> str:
                  "  backend: {rule: explicit_only, hosts: []}\n  deny: []\n  on_unknown_asset: block\n",
         "rules": "rules:\n  rate_limit_rps: 5\n  autonomous: prohibited\n  human_directed: true\n"
                  "  never_submit: true\n  one_vuln_per_report: true\n  social_eng: false\n  dos: false\n"
-                 "  own_accounts_only: true\n",
+                 "  own_accounts_only: true\n  automated_scanning: false\n",
         "origin": "origin:\n  authorized_only: true\n  note: signed\n",
         "identity": "identity:\n  user_agent: BugBounty/1.0\n  token_env: TEST_TOKEN\n",
     }
