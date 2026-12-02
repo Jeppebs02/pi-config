@@ -46,3 +46,14 @@ pi/agent/mcp-auth.json
 
 # Local Proxmark client run artifacts (the client writes .proxmark3/ into its cwd)
 .proxmark3/
+
+# Cyber engagements: data lives in per-engagement folders, never in this repo.
+# Belt-and-suspenders: render.py and the extension also refuse to write here.
+engagement.yaml
+.engagement/
+findings/
+audit*.jsonl
+
+# Python bytecode from the engagement scripts' tests
+__pycache__/
+*.pyc

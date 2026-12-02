@@ -1,0 +1,66 @@
+# engagement.example.yaml — annotated template. Copy it into the ENGAGEMENT FOLDER
+# (never into the pi-config repo) as engagement.yaml, then fill it from the program's RoE.
+# Field reference: schema.md. Everything here is placeholder data (example.com is reserved).
+# The agent drafts this from the pasted RoE; you review and edit it; render.py enforces it.
+
+program:
+  name: example-program            # lowercase slug; used in banners and output paths
+  platform: example-platform       # informational
+  private: true                    # private program (invite only)
+  first_blood_taken: false         # informational
+
+scope:
+  web:                             # hosts only. wildcard = subdomains only (apex needs its own line)
+    - app.example.com
+    - "*.api.example.com"
+  android:
+    - package: com.example.app     # applicationId from the program's scope
+  ios:
+    - app_id: com.example.app      # bundle id
+  backend:
+    rule: subdomains_of_web        # explicit_only | subdomains_of_web  (recorded; the hosts below are the allow list)
+    hosts:
+      - backend.example.net
+  leniency: "Subdomains of the web entries are in scope; third-party SaaS is not."   # informational, not enforced
+  deny:                            # deny always wins over allow
+    - admin.example.com
+    - "*.staging.example.com"
+  on_unknown_asset: block          # block | ask  — anything not matched above
+
+rules:
+  rate_limit_rps: 10               # GLOBAL cap across every tool and egress path (incl. Burp)
+  autonomous: prohibited           # prohibited | allowed. prohibited = no unattended/fire-and-forget runs
+  human_directed: true             # a human directs each step
+  never_submit: true               # must be true. The agent never submits to a platform.
+  one_vuln_per_report: true
+  social_eng: false
+  dos: false
+  own_accounts_only: true          # test only with accounts you created
+
+origin:
+  authorized_only: true            # must be true
+  note: "Invite-only program; policy accepted on 2026-01-01. Reference: ticket-123."
+
+identity:
+  user_agent: "BugBounty-Research/1.0 (+https://example.com/security-contact)"
+  fallback_header:                 # added to every outbound request when the user agent is not enough
+    name: X-BugBounty
+    value: example-program-researcher
+  token_env: EXAMPLE_BUGBOUNTY_TOKEN   # NAME of the env var holding the token. The value is never written here.
+
+oob_collab:                        # out-of-band callback host for SSRF / XSS / blind checks
+  host: oob.example.org
+  provider: self-hosted
+
+notes:
+  free: |
+    Free-form context for the agent. Redact nothing you need, but never put credentials here.
+  out_of_scope_classes:            # findings in these classes are dropped at triage
+    - missing security headers
+    - clickjacking on non-sensitive pages
+    - self-XSS
+    - rate limiting on public endpoints
+
+code:
+  source_paths:                    # relative to this folder; used as semgrep targets
+    - source/app-decompiled
