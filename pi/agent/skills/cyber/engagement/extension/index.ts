@@ -18,7 +18,7 @@ import { fileURLToPath } from "node:url";
 import { Type } from "typebox";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 
-import { activate } from "./src/activation.ts";
+import { activate, findManifest } from "./src/activation.ts";
 import { Audit } from "./src/audit.ts";
 import { gateBurp, BURP_CLASS_A, BURP_CLASS_B, type BurpGateCtx } from "./src/burp-gate.ts";
 import { identityHeaders, type IdentityHeader } from "./src/identity.ts";
@@ -147,7 +147,13 @@ export default function engagement(pi: ExtensionAPI) {
     try {
       await refresh(pi, ctx);
     } catch (e) {
-      state = { mode: "blocked", reason: `startup error: ${(e as Error).message}`, manifestPath: null };
+      // A bug here must not break normal dev work. Block only if an engagement is actually present.
+      const present = await findManifest(ctx.cwd, homedir()).catch(() => null);
+      if (present === null) {
+        state = { mode: "inert" };
+        return;
+      }
+      state = { mode: "blocked", reason: `startup error: ${(e as Error).message}`, manifestPath: present };
       pi.setActiveTools([]);
       notify(ctx, `ENGAGEMENT BLOCKED: ${(e as Error).message}`, "error");
     }
@@ -188,6 +194,7 @@ export default function engagement(pi: ExtensionAPI) {
   pi.registerTool({
     name: "scoped_http",
     label: "Scoped HTTP",
+    defaultActive: false, // only active inside an engagement (setActiveTools)
     description:
       "Send one HTTP(S) request to an in-scope host. The engagement's identity headers are added, the " +
       "request is rate-limited, and redirects are NOT followed (the 3xx is returned for review).",
@@ -218,6 +225,7 @@ export default function engagement(pi: ExtensionAPI) {
   pi.registerTool({
     name: "scoped_exec",
     label: "Scoped exec",
+    defaultActive: false,
     description:
       "Run one allowlisted security tool (curl, ffuf, feroxbuster, sqlmap, nmap) with an argv array. " +
       "No shell. Scanners run exclusively and use the tool's native rate flag. Hosts are scope-checked.",

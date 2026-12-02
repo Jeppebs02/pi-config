@@ -45,15 +45,17 @@ async function exists(p: string): Promise<boolean> {
   }
 }
 
-export async function activate(cwd: string, home: string, repoRoot: string): Promise<Activation> {
-  let manifestPath: string | null = null;
+/** The nearest engagement.yaml from cwd (bounded by HOME), or null. */
+export async function findManifest(cwd: string, home: string): Promise<string | null> {
   for (const d of searchPath(cwd, home)) {
     const candidate = join(d, "engagement.yaml");
-    if (await exists(candidate)) {
-      manifestPath = candidate;
-      break;
-    }
+    if (await exists(candidate)) return candidate;
   }
+  return null;
+}
+
+export async function activate(cwd: string, home: string, repoRoot: string): Promise<Activation> {
+  const manifestPath = await findManifest(cwd, home);
   if (manifestPath === null) return { state: "inert" };
 
   const real = await fs.realpath(manifestPath).catch(() => null);
