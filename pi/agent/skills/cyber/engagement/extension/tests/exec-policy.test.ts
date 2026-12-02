@@ -81,12 +81,12 @@ test("ffuf: fuzzing the host or the Host header is refused; scope still applies"
   refuses("ffuf", ["-u", "https://evil.example.org/FUZZ"]);
 });
 
-test("scanner tools are refused when no human is present, allowed when one is", () => {
-  refuses("ffuf", ["-u", "https://app.example.com/FUZZ"], ctx({ interactive: false }));
-  refuses("sqlmap", ["-u", "https://app.example.com/?id=1"], ctx({ interactive: false }));
-  refuses("nmap", ["10.0.0.5"], ctx({ interactive: false }));
-  planExec("ffuf", ["-u", "https://app.example.com/FUZZ"], ctx({ interactive: true }));
-  planExec("curl", ["https://app.example.com/"], ctx({ interactive: false }));
+test("scanner tools are gated on scope and rate, not on who is at the keyboard", () => {
+  // The scanner claim and native rate flags do the rate work; scope checks still apply to every target.
+  const p = planExec("ffuf", ["-u", "https://app.example.com/FUZZ"], ctx());
+  assert.equal(p.scanner, true);
+  refuses("ffuf", ["-u", "https://evil.example.org/FUZZ"]);
+  refuses("nmap", ["192.0.2.9"]);
 });
 
 test("sqlmap: escape hatches are refused as unknown flags", () => {

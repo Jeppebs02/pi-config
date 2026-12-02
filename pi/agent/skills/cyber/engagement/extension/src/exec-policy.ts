@@ -6,7 +6,7 @@
 //   - injects the native rate flag derived from rules.rate_limit_rps (scanners only; see below)
 //   - injects the identity header with the tool's native flag
 //   - checks every host/URL/range argument against the scope
-//   - refuses scanner tools (ffuf, sqlmap, nmap, feroxbuster) when no human is present (hasUI=false)
+//   - scanner tools (ffuf, sqlmap, nmap, feroxbuster) run under the scanner claim with native rate flags
 //
 // Honest limit: this is a policy over each tool's documented flags, not a sandbox. The tools
 // themselves can still open connections the policy did not see. The OS-level backstop (phase 5)
@@ -22,8 +22,6 @@ export class PolicyError extends Error {}
 export interface ExecCtx {
   engagementDir: string;
   rps: number;
-  /** True when a human is at the keyboard (ctx.hasUI). Scanner tools need one; unattended runs are refused. */
-  interactive: boolean;
   scope: Scope;
   identity: IdentityHeader[];
 }
@@ -312,11 +310,6 @@ export const ALLOWED_TOOLS = Object.keys(SPECS);
 export function planExec(tool: string, args: string[], ctx: ExecCtx): ExecPlan {
   const spec = Object.hasOwn(SPECS, tool) ? SPECS[tool] : undefined;
   if (!spec) throw new PolicyError(`tool ${JSON.stringify(tool)} is not on the exec allowlist (${ALLOWED_TOOLS.join(", ")})`);
-  // Pluto bans unattended/fire-and-forget scanning, not targeted human-directed fuzzing. So scanner
-  // tools run only with a human present, gated by the scanner slot and the native rate flag.
-  if (spec.scanner && !ctx.interactive) {
-    throw new PolicyError(`${tool} needs a human at the keyboard; unattended scanner runs are refused`);
-  }
   if (args.some((a) => /\0/.test(a))) throw new PolicyError("NUL bytes in arguments");
   const parsed = parseArgs(args, spec);
   assertPaths(parsed, spec, ctx);

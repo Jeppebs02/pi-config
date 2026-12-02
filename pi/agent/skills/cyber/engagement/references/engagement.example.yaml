@@ -29,7 +29,7 @@ scope:
 
 rules:
   rate_limit_rps: 10               # GLOBAL cap across every tool and egress path (incl. Burp)
-  autonomous: prohibited           # prohibited | allowed. prohibited = no unattended/fire-and-forget runs
+  autonomous: prohibited           # prohibited | allowed. ADVISORY: logged in the banner, never blocks a tool
   human_directed: true             # a human directs each step
   never_submit: true               # must be true. The agent never submits to a platform.
   one_vuln_per_report: true

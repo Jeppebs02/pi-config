@@ -38,7 +38,7 @@ At least one web, backend, android or ios asset is required.
 | Key | Type | Notes |
 |---|---|---|
 | `rate_limit_rps` | number, > 0 and ≤ 1000 | **Global** cap across every tool and egress path, including Burp. |
-| `autonomous` | `prohibited` \| `allowed` | `prohibited` refuses unattended runs and disables the nftables backstop. |
+| `autonomous` | `prohibited` \| `allowed` | Advisory: shown in the banner and logged. Never a gate; it does not refuse tools. Note: `render.py` still skips the nftables backstop when it is `prohibited`. |
 | `human_directed` | bool | |
 | `never_submit` | **must be `true`** | The agent never submits to a bounty platform. |
 | `one_vuln_per_report` | bool | |

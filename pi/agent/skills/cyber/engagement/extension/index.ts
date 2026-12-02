@@ -1,15 +1,18 @@
-// Engagement enforcement extension for Pi (phase 2).
+// Engagement enforcement extension for Pi.
 //
-// NOT WIRED YET. This file lives in the skill folder, not in pi/agent/extensions/, so Pi does not
-// load it. It is wired only after the live Burp checks (/status, /scope/check) pass.
+// NOT WIRED YET. The file lives in the skill folder, outside pi/agent/extensions/, so Pi does not load
+// it. Wiring is a one-line re-export that is added once the active-mode run passes.
 //
-// Behaviour:
-//   no engagement.yaml up to $HOME  -> inert: nothing changes
-//   engagement found and current    -> active: allowlisted tools only, every egress gated
-//   anything else                   -> blocked: every tool refused (fail closed)
+// Hard checks (fail closed, every egress path):
+//   1. scope: every connection target and Host header, for scoped_http, Burp class B and exec tools
+//   2. rate:  one shared limiter for every request, with native rate flags for scanner subprocesses
+//             and an exclusive claim while a scanner runs
+// Soft signals (logged, never gating): rules.autonomous and whether a human is present (hasUI).
 //
-// Two layers: pi.setActiveTools() narrows what the model sees; the tool_call guard below refuses
-// anything off the allowlist regardless. The guard is the authoritative one.
+// Modes:
+//   no engagement.yaml up to $HOME   -> inert: nothing changes
+//   engagement found and current     -> active: allowlisted tools only
+//   manifest stale/invalid/in repo   -> blocked: every tool refused (integrity, not autonomy)
 
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
@@ -23,12 +26,12 @@ import { Audit } from "./src/audit.ts";
 import { gateBurp, BURP_CLASS_A, BURP_CLASS_B, type BurpGateCtx } from "./src/burp-gate.ts";
 import { identityHeaders, type IdentityHeader } from "./src/identity.ts";
 import type { Identity } from "./src/manifest.ts";
-import type { Scope } from "./src/scope.ts";
 import { planExec, PolicyError } from "./src/exec-policy.ts";
 import { runArgv } from "./src/exec-run.ts";
 import { scopedHttp, HttpRefusal } from "./src/http.ts";
 import { SharedLimiter } from "./src/limiter.ts";
-import { ScannerSlot } from "./src/slot.ts";
+import { ScannerClaim } from "./src/scanner.ts";
+import type { Scope } from "./src/scope.ts";
 
 const BASE_TOOLS = ["read", "grep", "find", "ls", "scoped_http", "scoped_exec"];
 const BURP_TOOLS = [...BURP_CLASS_A, ...BURP_CLASS_B].map((n) => `mcp__burp__${n}`);
@@ -36,27 +39,27 @@ const ALLOWED = new Set([...BASE_TOOLS, ...BURP_TOOLS]);
 const SCANNER_TIMEOUT_MS = 30 * 60_000;
 const CALL_TIMEOUT_MS = 120_000;
 
-type Active = {
+interface Active {
   name: string;
   dir: string;
   manifestPath: string;
   rps: number;
+  autonomy: "prohibited" | "allowed"; // advisory only
   audit: Audit;
   limiter: SharedLimiter;
   gate: BurpGateCtx;
   env: NodeJS.ProcessEnv;
   identity: Identity;
-  scope: Scope;
   identityHeaders: IdentityHeader[];
-};
+  scope: Scope;
+}
 
-type State =
-  | { mode: "inert" }
-  | { mode: "blocked"; reason: string; manifestPath: string | null }
-  | ({ mode: "active" } & Active);
+type State = { mode: "inert" } | { mode: "blocked"; reason: string; manifestPath: string | null } | ({ mode: "active" } & Active);
 
 let state: State = { mode: "inert" };
 let originalTools: string[] | null = null;
+/** Burp calls that were granted limiter ids, keyed by toolCallId, released on tool_result. */
+const burpLedger = new Map<string, { limiter: SharedLimiter; ids: string[] }>();
 
 async function findRepoRoot(): Promise<string> {
   let d = dirname(fileURLToPath(import.meta.url));
@@ -97,49 +100,46 @@ async function refresh(pi: ExtensionAPI, ctx: ExtensionContext): Promise<void> {
   if (act.state === "blocked") {
     state = { mode: "blocked", reason: act.reason, manifestPath: act.manifestPath };
     pi.setActiveTools([]);
-    notify(ctx, `ENGAGEMENT BLOCKED: ${act.reason}. All tools refused.`, "error");
+    notify(ctx, `ENGAGEMENT BLOCKED: ${act.reason}. All tools refused until fixed.`, "error");
     return;
   }
 
   const art = act.artifacts;
-  if (art.policy.autonomous === "prohibited" && !ctx.hasUI) {
-    state = { mode: "blocked", reason: "autonomous runs are prohibited for this program", manifestPath: act.manifestPath };
-    pi.setActiveTools([]);
-    return;
-  }
-
   const env = process.env;
-  const tokenEnv = art.identity.token_env;
-  const secrets = tokenEnv && env[tokenEnv] ? [env[tokenEnv] as string] : [];
   let headers: IdentityHeader[];
   try {
-    headers = identityHeaders(art.identity, env); // missing token env var fails closed here
+    headers = identityHeaders(art.identity, env); // missing token env var: integrity failure, fail closed
   } catch (e) {
     state = { mode: "blocked", reason: (e as Error).message, manifestPath: act.manifestPath };
     pi.setActiveTools([]);
     notify(ctx, `ENGAGEMENT BLOCKED: ${(e as Error).message}`, "error");
     return;
   }
-  const audit = new Audit(join(art.dir, "audit.jsonl"), secrets, art.sourceSha256);
+
+  const tokenEnv = art.identity.token_env;
+  const secrets = tokenEnv && env[tokenEnv] ? [env[tokenEnv] as string] : [];
   const rps = art.policy.rate_limit_rps;
-  const limiter = new SharedLimiter({ dir: art.dir, rps });
-  const gate: BurpGateCtx = { scope: art.scope, identity: art.identity, env, rps };
   state = {
     mode: "active",
     name: act.name,
     dir: art.dir,
     manifestPath: act.manifestPath,
     rps,
-    audit,
-    limiter,
-    gate,
+    autonomy: art.policy.autonomous,
+    audit: new Audit(join(art.dir, "audit.jsonl"), secrets, art.sourceSha256),
+    limiter: new SharedLimiter({ dir: art.dir, rps }),
+    gate: { scope: art.scope, identity: art.identity, env, rps },
     env,
     identity: art.identity,
-    scope: art.scope,
     identityHeaders: headers,
+    scope: art.scope,
   };
   pi.setActiveTools([...ALLOWED]);
-  notify(ctx, `ENGAGEMENT: ${act.name} (${act.manifestPath})`, "info");
+  notify(
+    ctx,
+    `ENGAGEMENT: ${act.name} (${act.manifestPath}) rate=${rps}/s autonomy=${art.policy.autonomous} (advisory)`,
+    "info",
+  );
 }
 
 export default function engagement(pi: ExtensionAPI) {
@@ -164,8 +164,8 @@ export default function engagement(pi: ExtensionAPI) {
     if (state.mode === "blocked") pi.setActiveTools([]);
   });
 
-  // Authoritative gate. Anything not allowed is refused, whatever the active tool set says.
-  pi.on("tool_call", async (event) => {
+  // Authoritative gate for every tool call. Anything not allowed is refused, whatever the active set says.
+  pi.on("tool_call", async (event, ctx) => {
     if (state.mode === "inert") return;
     if (state.mode === "blocked") return { block: true, reason: `engagement blocked: ${state.reason}` };
 
@@ -179,16 +179,33 @@ export default function engagement(pi: ExtensionAPI) {
         await state.audit.write({ event: "refuse", tool: name, decision: "deny", reason: g.reason, request: input });
         return { block: true, reason: g.reason };
       }
+      let ids: string[];
       try {
-        await state.limiter.take(g.tokens);
-        await state.audit.write({ event: "intent", tool: name, decision: "allow", targets: g.targets, request: g.args });
+        ids = await state.limiter.take(g.tokens);
       } catch (e) {
         return { block: true, reason: `refused: ${(e as Error).message}` };
       }
+      if (ids.length) burpLedger.set(event.toolCallId, { limiter: state.limiter, ids });
+      await state.audit.write({
+        event: "intent",
+        tool: name,
+        decision: "allow",
+        targets: g.targets,
+        request: g.args,
+        detail: { hasUI: ctx.hasUI },
+      });
       for (const k of Object.keys(input)) delete input[k];
       Object.assign(input, g.args);
     }
     return undefined;
+  });
+
+  // Release the rate ledger when a gated Burp call finishes, whatever its outcome.
+  pi.on("tool_result", async (event) => {
+    const held = burpLedger.get(event.toolCallId);
+    if (!held) return;
+    burpLedger.delete(event.toolCallId);
+    await held.limiter.leave(held.ids).catch(() => undefined);
   });
 
   pi.registerTool({
@@ -196,8 +213,8 @@ export default function engagement(pi: ExtensionAPI) {
     label: "Scoped HTTP",
     defaultActive: false, // only active inside an engagement (setActiveTools)
     description:
-      "Send one HTTP(S) request to an in-scope host. The engagement's identity headers are added, the " +
-      "request is rate-limited, and redirects are NOT followed (the 3xx is returned for review).",
+      "Send one HTTP(S) request to an in-scope host. The engagement's identity (User-Agent with token) is " +
+      "added, the request is rate-limited, and redirects are NOT followed (the 3xx is returned for review).",
     parameters: Type.Object({
       url: Type.String({ description: "Absolute http(s) URL" }),
       method: Type.Optional(Type.String({ description: "GET, HEAD, POST, PUT, PATCH, DELETE or OPTIONS" })),
@@ -227,49 +244,89 @@ export default function engagement(pi: ExtensionAPI) {
     label: "Scoped exec",
     defaultActive: false,
     description:
-      "Run one allowlisted security tool (curl, ffuf, feroxbuster, sqlmap, nmap) with an argv array. " +
-      "No shell. Scanners run exclusively and use the tool's native rate flag. Hosts are scope-checked.",
+      "Run one allowlisted security tool (curl, ffuf, feroxbuster, sqlmap, nmap) with an argv array. No shell. " +
+      "Targets are scope-checked. Scanners claim all egress while they run and use the tool's native rate flag.",
     parameters: Type.Object({
       tool: Type.String({ description: "curl | ffuf | feroxbuster | sqlmap | nmap" }),
       args: Type.Array(Type.String(), { description: "Arguments, one token per item, no shell syntax" }),
     }),
-    async execute(_id, params, _signal, _onUpdate, ctx) {
+    async execute(_id, params, signal, _onUpdate, ctx) {
       if (state.mode !== "active") return text(`refused: engagement is ${state.mode}`, { refused: true });
+      const st = state;
       let plan;
       try {
         plan = planExec(params.tool, params.args, {
-          engagementDir: state.dir,
-          rps: state.rps,
-          interactive: ctx.hasUI,
-          scope: state.scope,
-          identity: state.identityHeaders,
+          engagementDir: st.dir,
+          rps: st.rps,
+          scope: st.scope,
+          identity: st.identityHeaders,
         });
       } catch (e) {
         const reason = e instanceof PolicyError ? e.message : (e as Error).message;
-        await state.audit.write({ event: "refuse", tool: "scoped_exec", decision: "deny", reason, request: { tool: params.tool, args: params.args } });
+        await st.audit.write({ event: "refuse", tool: "scoped_exec", decision: "deny", reason, request: { tool: params.tool, args: params.args } });
         return text(`refused: ${reason}`, { refused: true });
       }
 
-      await state.audit.write({ event: "intent", tool: "scoped_exec", decision: "allow", targets: plan.targets, request: { bin: plan.bin, argv: plan.argv } });
-      let slot: ScannerSlot | null = null;
+      await st.audit.write({
+        event: "intent",
+        tool: "scoped_exec",
+        decision: "allow",
+        targets: plan.targets,
+        request: { bin: plan.bin, argv: plan.argv },
+        detail: { scanner: plan.scanner, hasUI: ctx.hasUI },
+      });
+
+      const run = new AbortController();
+      const onCallerAbort = () => run.abort();
+      signal?.addEventListener("abort", onCallerAbort, { once: true });
       try {
         if (plan.scanner) {
-          slot = new ScannerSlot(state.dir);
-          await slot.acquire(60_000);
-        } else {
-          await state.limiter.take(1);
+          let lost: string | null = null;
+          const claim = await ScannerClaim.start(st.limiter, (reason) => {
+            lost = reason;
+            run.abort(); // a scanner must never run without its claim
+          }).catch((e: Error) => {
+            throw new PolicyError(`cannot claim egress for ${plan.bin}: ${e.message}`);
+          });
+          try {
+            const r = await runArgv(plan.bin, plan.argv, st.dir, SCANNER_TIMEOUT_MS, run.signal);
+            return await finish(st, plan.targets, r, lost);
+          } finally {
+            await claim.release();
+          }
         }
-        const r = await runArgv(plan.bin, plan.argv, state.dir, plan.scanner ? SCANNER_TIMEOUT_MS : CALL_TIMEOUT_MS);
-        await state.audit.write({ event: "result", tool: "scoped_exec", targets: plan.targets, status: r.code ?? -1, detail: { signal: r.signal, timedOut: r.timedOut } });
-        const out = [r.stdout, r.stderr ? `--- stderr ---\n${r.stderr}` : ""].join("");
-        return text(out || "(no output)", { code: r.code, timedOut: r.timedOut });
+        const ids = await st.limiter.take(1);
+        try {
+          const r = await runArgv(plan.bin, plan.argv, st.dir, CALL_TIMEOUT_MS, run.signal);
+          return await finish(st, plan.targets, r, null);
+        } finally {
+          await st.limiter.leave(ids);
+        }
       } catch (e) {
-        await state.audit.write({ event: "error", tool: "scoped_exec", reason: (e as Error).message });
+        if (e instanceof PolicyError) return text(`refused: ${e.message}`, { refused: true });
+        await st.audit.write({ event: "error", tool: "scoped_exec", reason: (e as Error).message });
         return text(`error: ${(e as Error).message}`, { error: true });
       } finally {
-        if (slot) await slot.release();
+        signal?.removeEventListener("abort", onCallerAbort);
       }
     },
   });
 }
 
+async function finish(
+  st: Extract<State, { mode: "active" }>,
+  targets: string[],
+  r: { code: number | null; signal: string | null; stdout: string; stderr: string; timedOut: boolean; aborted: boolean },
+  lost: string | null,
+) {
+  await st.audit.write({
+    event: "result",
+    tool: "scoped_exec",
+    targets,
+    status: r.code ?? -1,
+    detail: { signal: r.signal, timedOut: r.timedOut, aborted: r.aborted, claimLost: lost },
+  });
+  if (lost) return text(`aborted: scanner claim lost (${lost}); output discarded`, { aborted: true });
+  const out = [r.stdout, r.stderr ? `--- stderr ---\n${r.stderr}` : ""].join("");
+  return text(out || "(no output)", { code: r.code, timedOut: r.timedOut });
+}

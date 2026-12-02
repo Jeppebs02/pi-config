@@ -78,17 +78,22 @@ export async function scopedHttp(args: ScopedHttpArgs, deps: ScopedHttpDeps): Pr
   const request = { method, url: args.url, headers, body: args.body ?? "" };
   await deps.audit.write({ event: "intent", tool: "scoped_http", decision: "allow", targets: [targetStr], request });
 
-  await deps.limiter.take(1);
-
-  const f = deps.fetchImpl ?? fetch;
-  const res = await f(args.url, {
-    method,
-    headers,
-    body: method === "GET" || method === "HEAD" ? undefined : args.body,
-    redirect: "manual",
-    signal: AbortSignal.timeout(args.timeout_ms ?? 30000),
-  });
-  const text = await res.text();
+  const ids = await deps.limiter.take(1);
+  let res: Response;
+  let text: string;
+  try {
+    const f = deps.fetchImpl ?? fetch;
+    res = await f(args.url, {
+      method,
+      headers,
+      body: method === "GET" || method === "HEAD" ? undefined : args.body,
+      redirect: "manual",
+      signal: AbortSignal.timeout(args.timeout_ms ?? 30000),
+    });
+    text = await res.text();
+  } finally {
+    await deps.limiter.leave(ids);
+  }
   const truncated = text.length > MAX_BODY;
   const out: ScopedHttpResult = {
     status: res.status,

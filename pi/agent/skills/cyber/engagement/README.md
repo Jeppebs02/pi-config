@@ -11,7 +11,7 @@ is found from the working directory up to `$HOME`. Without one, this layer does 
 |---|---|
 | No `engagement.yaml` from cwd up to `$HOME` | **inert**: normal Pi, nothing changes |
 | Nearest `engagement.yaml` with current render artifacts | **active**: allowlisted tools only, every egress gated |
-| Present but unusable (invalid, stale render, inside the repo, missing token env var, autonomous run with no UI) | **blocked**: every tool refused |
+| Present but unusable (invalid or stale render, inside the repo, missing token env var) | **blocked**: every tool refused until fixed |
 
 If cwd is outside `$HOME`, only cwd is searched. The banner `ENGAGEMENT: <name> (<path>)` prints on start.
 
@@ -46,11 +46,12 @@ If cwd is outside `$HOME`, only cwd is searched. The banner `ENGAGEMENT: <name> 
 
 - **Scope:** default deny. Deny entries win. Wildcards match subdomains only.
 - **Egress through Burp (class B):** connection target and any Host header must agree, both in scope. Raw requests need exactly one Host header. Redirects are forced off. Batches are paced inside Burp.
-- **Rate:** one global token bucket (capacity 1, so no bursts, at least 1/rps apart). Scanners hold an exclusive slot with a heartbeat, so other egress waits while they run. Scanners get the tool's native rate flag too.
+- **Rate:** one global bucket for every request (capacity 1, so no bursts, at least 1/rps apart). Each request holds an in-flight entry until it finishes. A scanner claims ALL egress: it waits for in-flight requests to finish, blocks new grants while it runs, and is killed if its heartbeat claim is lost. Scanners also get the tool's native rate flag.
 - **Identity:** every request carries the identity headers. Burp gets them as arguments, raw requests as inserted header lines, exec tools as their own flags.
 - **Exec:** argv only, no shell. Per-tool flag allowlist: unknown flags are refused. Interpreters are not allowed.
 - **Burp tools:** class A (read/local) allowed. Class B gated. Everything else off: scanners, config-editing, direct-send tools, `render_response`, `send_batch` (until paced per request), and anything unknown.
-- **Scanner tools (exec):** refused without a human present (hasUI). With one, they run in the exclusive scanner slot at their native rate.
+- **Scanner tools (exec):** gated on scope and rate like every other tool. They are not gated on who is at the keyboard. Autonomy is advisory only (see below).
+- **Autonomy (soft):** `rules.autonomous` and whether a human is present are logged in the banner and the audit trail. They never empty the toolset or refuse a tool you requested.
 - **Identity:** the User-Agent carries the token on every request. X-BugBounty is a fallback for paths that cannot set a UA; none is sent today.
 - **Audit:** `<folder>/.engagement/audit.jsonl`, fsynced before each send. If the write fails, nothing is sent. Secrets are redacted.
 - **Refusals:** every refusal is audited with its reason.

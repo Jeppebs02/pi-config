@@ -5,7 +5,8 @@ const [dir, rps, n] = process.argv.slice(2);
 const lim = new SharedLimiter({ dir, rps: Number(rps), maxWaitMs: 20000 });
 const stamps: number[] = [];
 for (let i = 0; i < Number(n); i++) {
-  await lim.take(1);
+  const ids = await lim.take(1);
   stamps.push(Date.now());
+  await lim.leave(ids);
 }
 console.log(JSON.stringify(stamps));
