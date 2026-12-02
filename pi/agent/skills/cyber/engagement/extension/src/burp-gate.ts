@@ -1,6 +1,6 @@
 // Gate for burp-mcp tools (mcp__burp__<tool>). Pure: decides and rewrites arguments, sends nothing.
 //
-// Classes (approved gate list, with the refinements from the phase 2 review):
+// Classes (approved gate list, with the phase 2 review refinements):
 //   A  read / local, no egress                      -> allowed unchanged
 //   B  egress through Burp's HTTP client           -> target + Host + identity checked, tokens taken
 //   OFF everything else, including unknown tools    -> refused
@@ -32,15 +32,16 @@ const CLASS_A = new Set([
   "burp_status", "scope_check", "extension_list", "collaborator_generate", "collaborator_poll",
 ]);
 
-const CLASS_B = new Set(["send_request", "send_raw_request", "send_to_repeater", "send_batch"]);
+const CLASS_B = new Set(["send_request", "send_raw_request", "send_to_repeater"]);
 
 /** Tools that are off, with the reason, for the refusal message. Anything not listed is off too. */
 const OFF_REASON: Record<string, string> = {
   modify_and_resend: "the target is a proxy-history item id; the target cannot be checked from the arguments",
   request_sequence: "no pacing parameter; the bucket cannot pace a multi-step sequence",
+  send_batch: "off until batches are expanded into individually gated, rate-limited sends (or Burp delay_ms is verified live)",
   send_via_proxy: "sends directly from the MCP process, outside the Burp call path",
   helper_login: "sends directly from the MCP process and writes Burp's cookie jar",
-  active_scan: "Class C: automated scanner (rules.automated_scanning is per-program)",
+  active_scan: "Class C: automated scanner; off for every program in this phase",
   audit_after_crawl: "Class C: scanner",
   passive_scan: "Class C: scanner (unverified target behaviour)",
   scan_config: "Class C: scanner configuration",
@@ -163,27 +164,6 @@ function gateSend(tool: string, args: Record<string, unknown>, ctx: BurpGateCtx)
     if (!d.allowed) throw new BurpGateError(`connection target ${host}: ${d.reason}`);
     const data = gateRawBytes(str(args.data) ?? "", conn, ctx);
     return { args: { ...args, data }, tokens: 1, targets: [`${conn.scheme}://${conn.host}:${conn.port}`] };
-  }
-
-  if (tool === "send_batch") {
-    const reqs = args.requests;
-    if (!Array.isArray(reqs) || reqs.length === 0) throw new BurpGateError("send_batch: requests must be a non-empty list");
-    const targets: string[] = [];
-    const out: unknown[] = [];
-    for (const r of reqs) {
-      if (typeof r !== "object" || r === null) throw new BurpGateError("send_batch: each request must be an object");
-      const item = r as Record<string, unknown>;
-      if (str(item.request) !== undefined || str(item.url) === undefined) throw new BurpGateError("send_batch: only url-form items are allowed");
-      const { target, headers } = gateUrlRequest(str(item.url)!, headersOf(item.headers), ctx);
-      targets.push(`${target.scheme}://${target.host}:${target.port}`);
-      out.push({ ...item, headers, follow_redirects: false });
-    }
-    // Pace inside Burp as well: one request at a time, spaced at 1/rps. The bucket is charged per item.
-    return {
-      args: { ...args, requests: out, mode: "sequential", concurrency: 1, delay_ms: Math.ceil(1000 / ctx.rps) },
-      tokens: reqs.length,
-      targets,
-    };
   }
 
   throw new BurpGateError(`${tool} is not a class B tool`);

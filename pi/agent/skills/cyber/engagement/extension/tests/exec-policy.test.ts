@@ -8,7 +8,7 @@ const identity = [
   { name: "User-Agent", value: "BugBounty/1.0 token/T" },
   { name: "X-BugBounty", value: "researcher T" },
 ];
-const base = { engagementDir: "/eng", rps: 10, automatedScanning: true, scope, identity };
+const base = { engagementDir: "/eng", rps: 10, interactive: true, scope, identity };
 const ctx = (o: Partial<typeof base> = {}) => ({ ...base, ...o });
 
 const refuses = (tool: string, args: string[], c = ctx()) =>
@@ -81,11 +81,12 @@ test("ffuf: fuzzing the host or the Host header is refused; scope still applies"
   refuses("ffuf", ["-u", "https://evil.example.org/FUZZ"]);
 });
 
-test("automated scanners are refused unless the manifest permits them", () => {
-  refuses("ffuf", ["-u", "https://app.example.com/FUZZ"], ctx({ automatedScanning: false }));
-  refuses("sqlmap", ["-u", "https://app.example.com/?id=1"], ctx({ automatedScanning: false }));
-  refuses("nmap", ["10.0.0.5"], ctx({ automatedScanning: false }));
-  planExec("curl", ["https://app.example.com/"], ctx({ automatedScanning: false }));
+test("scanner tools are refused when no human is present, allowed when one is", () => {
+  refuses("ffuf", ["-u", "https://app.example.com/FUZZ"], ctx({ interactive: false }));
+  refuses("sqlmap", ["-u", "https://app.example.com/?id=1"], ctx({ interactive: false }));
+  refuses("nmap", ["10.0.0.5"], ctx({ interactive: false }));
+  planExec("ffuf", ["-u", "https://app.example.com/FUZZ"], ctx({ interactive: true }));
+  planExec("curl", ["https://app.example.com/"], ctx({ interactive: false }));
 });
 
 test("sqlmap: escape hatches are refused as unknown flags", () => {

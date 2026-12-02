@@ -45,7 +45,7 @@ At least one web, backend, android or ios asset is required.
 | `social_eng` | bool | |
 | `dos` | bool | |
 | `own_accounts_only` | bool | |
-| `automated_scanning` | bool | `true` only if the RoE explicitly permits automated scanners. Gates ffuf, feroxbuster, sqlmap, nmap and Burp active scan / intruder / crawler. |
+| `automated_scanning` | bool | Reads as "unattended bulk scanning permitted". `false` (Pluto) means no unattended scanning. Burp Class C (active scan, crawler, intruder) stays off regardless in this phase. Exec scanner tools (ffuf, sqlmap, nmap, feroxbuster) are not gated by this field: they run only with a human present, gated by the scanner slot and their native rate flag. |
 
 ## origin
 | Key | Type | Notes |

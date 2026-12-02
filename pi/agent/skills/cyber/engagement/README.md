@@ -34,7 +34,7 @@ If cwd is outside `$HOME`, only cwd is searched. The banner `ENGAGEMENT: <name> 
 ## Startup checklist (every engagement)
 
 - [ ] Reviewed `engagement.yaml` against the RoE. `never_submit` and `authorized_only` are `true`.
-- [ ] `rules.automated_scanning` matches the RoE. For Pluto, `false`: no ffuf, sqlmap, nmap scanning, feroxbuster or Burp active scan / intruder / crawler.
+- [ ] `rules.automated_scanning` is `false` for Pluto (no unattended bulk scanning). Human-directed ffuf/sqlmap/nmap/feroxbuster stay available when you are at the keyboard. Burp active scan, intruder and crawler stay off in every program for now.
 - [ ] Re-rendered after the last manifest edit (`render.py`).
 - [ ] **Fresh Burp project for this engagement.** burp-mcp cannot clear scope, so an old include stays unless the project is new.
 - [ ] Eyeballed Burp's **Target > Scope** tab. The API cannot list the current scope.
@@ -49,7 +49,9 @@ If cwd is outside `$HOME`, only cwd is searched. The banner `ENGAGEMENT: <name> 
 - **Rate:** one global token bucket (capacity 1, so no bursts, at least 1/rps apart). Scanners hold an exclusive slot with a heartbeat, so other egress waits while they run. Scanners get the tool's native rate flag too.
 - **Identity:** every request carries the identity headers. Burp gets them as arguments, raw requests as inserted header lines, exec tools as their own flags.
 - **Exec:** argv only, no shell. Per-tool flag allowlist: unknown flags are refused. Interpreters are not allowed.
-- **Burp tools:** class A (read/local) allowed. Class B gated. Everything else off: scanners, config-editing, direct-send tools, `render_response`, and anything unknown.
+- **Burp tools:** class A (read/local) allowed. Class B gated. Everything else off: scanners, config-editing, direct-send tools, `render_response`, `send_batch` (until paced per request), and anything unknown.
+- **Scanner tools (exec):** refused without a human present (hasUI). With one, they run in the exclusive scanner slot at their native rate.
+- **Identity:** the User-Agent carries the token on every request. X-BugBounty is a fallback for paths that cannot set a UA; none is sent today.
 - **Audit:** `<folder>/.engagement/audit.jsonl`, fsynced before each send. If the write fails, nothing is sent. Secrets are redacted.
 - **Refusals:** every refusal is audited with its reason.
 

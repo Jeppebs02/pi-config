@@ -47,7 +47,6 @@ type Active = {
   env: NodeJS.ProcessEnv;
   identity: Identity;
   scope: Scope;
-  automated: boolean;
   identityHeaders: IdentityHeader[];
 };
 
@@ -137,7 +136,6 @@ async function refresh(pi: ExtensionAPI, ctx: ExtensionContext): Promise<void> {
     env,
     identity: art.identity,
     scope: art.scope,
-    automated: art.policy.automated_scanning,
     identityHeaders: headers,
   };
   pi.setActiveTools([...ALLOWED]);
@@ -227,14 +225,14 @@ export default function engagement(pi: ExtensionAPI) {
       tool: Type.String({ description: "curl | ffuf | feroxbuster | sqlmap | nmap" }),
       args: Type.Array(Type.String(), { description: "Arguments, one token per item, no shell syntax" }),
     }),
-    async execute(_id, params) {
+    async execute(_id, params, _signal, _onUpdate, ctx) {
       if (state.mode !== "active") return text(`refused: engagement is ${state.mode}`, { refused: true });
       let plan;
       try {
         plan = planExec(params.tool, params.args, {
           engagementDir: state.dir,
           rps: state.rps,
-          automatedScanning: state.automated,
+          interactive: ctx.hasUI,
           scope: state.scope,
           identity: state.identityHeaders,
         });

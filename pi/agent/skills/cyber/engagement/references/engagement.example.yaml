@@ -36,7 +36,7 @@ rules:
   social_eng: false
   dos: false
   own_accounts_only: true          # test only with accounts you created
-  automated_scanning: false        # true ONLY if the RoE explicitly permits automated scanners (ffuf, sqlmap, nmap, ...)
+  automated_scanning: false        # false = no UNATTENDED bulk scanning. Human-directed ffuf/sqlmap/nmap remain available.
 
 origin:
   authorized_only: true            # must be true
@@ -44,7 +44,7 @@ origin:
 
 identity:
   user_agent: "BugBounty-Research/1.0 (+https://example.com/security-contact)"
-  fallback_header:                 # added to every outbound request when the user agent is not enough
+  fallback_header:                 # X-BugBounty: used ONLY where a User-Agent cannot be set (none today; never sent)
     name: X-BugBounty
     value: example-program-researcher
   token_env: EXAMPLE_BUGBOUNTY_TOKEN   # NAME of the env var holding the token. The value is never written here.

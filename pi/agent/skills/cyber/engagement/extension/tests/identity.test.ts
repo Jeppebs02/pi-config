@@ -14,10 +14,10 @@ test("missing token env var fails closed", () => {
   assert.throws(() => identityHeaders(withFallback, {}), IdentityError);
 });
 
-test("token goes into the fallback header value when there is one", () => {
+test("token goes into the User-Agent on every request; no fallback header is sent", () => {
   const h = identityHeaders(withFallback, { TEST_TOKEN: "tok123" });
-  assert.deepEqual(h.find((x) => x.name === "X-BugBounty"), { name: "X-BugBounty", value: "program-researcher tok123" });
-  assert.equal(h.find((x) => x.name === "User-Agent")?.value, withFallback.user_agent);
+  assert.deepEqual(h, [{ name: "User-Agent", value: `${withFallback.user_agent} token/tok123` }]);
+  assert.equal(h.some((x) => x.name === "X-BugBounty"), false);
 });
 
 test("token goes into the user agent when there is no fallback header", () => {

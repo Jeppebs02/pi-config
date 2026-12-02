@@ -39,8 +39,8 @@ test("send_request: url form, identity injected, redirects forced off, one token
   if (g.allow) {
     assert.equal(g.args.follow_redirects, false);
     const h = g.args.headers as Record<string, string>;
-    assert.equal(h["User-Agent"], "BugBounty/1.0");
-    assert.equal(h["X-BugBounty"], "r tok");
+    assert.equal(h["User-Agent"], "BugBounty/1.0 token/tok");
+    assert.equal(h["X-BugBounty"], undefined);
     assert.equal(g.tokens, 1);
     assert.deepEqual(g.targets, ["https://app.example.com:443"]);
   }
@@ -70,7 +70,7 @@ test("send_raw_request: connection host in scope, exactly one Host header matchi
   const raw = b64("GET / HTTP/1.1\r\nHost: app.example.com\r\n\r\n");
   const ok = gate("send_raw_request", { host: "app.example.com", port: 443, tls: true, data: raw });
   assert.ok(ok.allow);
-  if (ok.allow) assert.equal(Buffer.from(ok.args.data as string, "base64").toString("latin1").includes("User-Agent: BugBounty/1.0\r\n"), true);
+  if (ok.allow) assert.equal(Buffer.from(ok.args.data as string, "base64").toString("latin1").includes("User-Agent: BugBounty/1.0 token/tok\r\n"), true);
   assert.equal(gate("send_raw_request", { host: "evil.example.org", port: 443, tls: true, data: raw }).allow, false);
   assert.equal(gate("send_raw_request", { host: "app.example.com", port: 8443, tls: true, data: raw }).allow, false);
 });
@@ -85,27 +85,10 @@ test("send_raw_request: Host header differing from the connection host is refuse
   assert.equal(gate("send_raw_request", { host: "app.example.com", port: 443, tls: true, data: raw }).allow, false);
 });
 
-test("send_batch: url-form items charged one token each, pacing forced inside Burp", () => {
-  const g = gate("send_batch", {
-    requests: [{ url: "https://app.example.com/1" }, { url: "https://app.example.com/2" }, { url: "https://v2.api.example.com/3" }],
-    mode: "parallel",
-    concurrency: 50,
-    delay_ms: 0,
-  });
-  assert.ok(g.allow);
-  if (g.allow) {
-    assert.equal(g.tokens, 3);
-    assert.equal(g.args.mode, "sequential");
-    assert.equal(g.args.concurrency, 1);
-    assert.equal(g.args.delay_ms, 100);
-    assert.equal(g.targets.length, 3);
-  }
-});
-
-test("send_batch: any out-of-scope or raw item refuses the whole batch", () => {
-  assert.equal(gate("send_batch", { requests: [{ url: "https://app.example.com/" }, { url: "https://evil.example.org/" }] }).allow, false);
-  assert.equal(gate("send_batch", { requests: [{ request: b64("GET / HTTP/1.1\r\nHost: app.example.com\r\n\r\n") }] }).allow, false);
-  assert.equal(gate("send_batch", { requests: [] }).allow, false);
+test("send_batch is off until batches are paced per request", () => {
+  const g = gate("send_batch", { requests: [{ url: "https://app.example.com/1" }] });
+  assert.equal(g.allow, false);
+  if (!g.allow) assert.match(g.reason, /off until batches/);
 });
 
 test("send_to_repeater: scheme in the tab follows the URL", () => {

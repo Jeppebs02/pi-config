@@ -1,15 +1,16 @@
-// Identity header injection. Every egress path must carry the identifying headers:
+// Identity header injection. Every egress path must carry the identifying User-Agent:
 //   - scoped_http:   headers object
 //   - Burp url-form: headers object on the MCP call (overwrites any caller value)
 //   - Burp raw:      inserted into the request head bytes (refused if not possible)
-//   - exec tools:    the tool's own flag (see exec-policy.ts)
+//   - exec tools:    the tool's own UA flag (see exec-policy.ts)
 //
-// Token handling: identity.token_env names an env var. The value is read here, put on the wire,
-// and never written to a file or log. If the variable is missing, identity fails closed.
+// Pluto's rule: every HTTP request MUST carry a User-Agent identifying the researcher. X-BugBounty
+// is a fallback for when a UA genuinely cannot be set. Every path here can set a UA, so the
+// fallback header is never sent. It stays in identity.json for a future path that cannot set a UA.
 //
-// ASSUMPTION (confirm against the program's requirement text): when token_env is set, the token
-// is appended to the fallback header value as "<fallback value> <token>". Without a fallback
-// header the token goes into the User-Agent as " token/<token>".
+// Token: identity.token_env names an env var. Its value is appended to the User-Agent on every
+// request, so each request is attributable. The value is read here, put on the wire, and never
+// written to a file or log. If the variable is missing, identity fails closed.
 
 import type { Identity } from "./manifest.ts";
 
@@ -22,24 +23,14 @@ export interface IdentityHeader {
 
 /** Build the identity headers. Throws if the token env var is required and missing. */
 export function identityHeaders(id: Identity, env: NodeJS.ProcessEnv): IdentityHeader[] {
-  let token: string | null = null;
+  let ua = id.user_agent;
   if (id.token_env) {
-    token = env[id.token_env] ?? null;
+    const token = env[id.token_env];
     if (!token) throw new IdentityError(`env var ${id.token_env} is not set; refusing to send without identity`);
     if (/[\r\n\x00]/.test(token)) throw new IdentityError("token contains control characters; refusing");
+    ua = `${ua} token/${token}`;
   }
-  const headers: IdentityHeader[] = [];
-  if (id.fallback_header) {
-    headers.push({
-      name: id.fallback_header.name,
-      value: token ? `${id.fallback_header.value} ${token}` : id.fallback_header.value,
-    });
-  }
-  headers.push({
-    name: "User-Agent",
-    value: !id.fallback_header && token ? `${id.user_agent} token/${token}` : id.user_agent,
-  });
-  return headers;
+  return [{ name: "User-Agent", value: ua }];
 }
 
 const OWNED = new Set(["user-agent"]);

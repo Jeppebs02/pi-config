@@ -43,8 +43,8 @@ test("in-scope request: identity injected, redirects manual, audited intent and 
   const sent = s.calls[0].init;
   assert.equal(sent.redirect, "manual");
   const h = sent.headers as Record<string, string>;
-  assert.equal(h["User-Agent"], "BugBounty/1.0");
-  assert.equal(h["X-BugBounty"], `r ${TOKEN}`, "the real token goes on the wire");
+  assert.equal(h["User-Agent"], `BugBounty/1.0 token/${TOKEN}`, "the real token goes on the wire, in the UA");
+  assert.equal(h["X-BugBounty"], undefined, "no fallback header");
   const log = await fs.readFile(s.file, "utf8");
   const events = log.trim().split("\n").map((l) => JSON.parse(l));
   assert.deepEqual(events.map((e) => e.event), ["intent", "result"]);
