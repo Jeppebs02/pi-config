@@ -9,7 +9,7 @@ Writes into <engagement folder>/.engagement/:
   identity.json       user agent, fallback header, token ENV VAR NAME (never the value)
   burp-scope.json     Burp project scope (regex) + throttle; pushed to Burp in phase 2
   semgrep-targets.txt local source paths for semgrep
-  nftables.nft        only with --nftables and autonomous != prohibited (opt-in backstop)
+  nftables.nft        only with --nftables or backstop.nftables: true (explicit opt-in, default off)
 
 The TypeScript enforcement reads these files only, never engagement.yaml.
 Refuses any engagement or output path inside the pi-config repo.
@@ -162,9 +162,8 @@ def render(m: dict, digest: str, want_nftables: bool, base_dir: Path) -> tuple[d
     """Pure: returns {filename: content} plus warnings. Writes nothing."""
     files: dict[str, str] = {}
     warnings: list[str] = []
-    nft_on = want_nftables and m["rules"]["autonomous"] != "prohibited"
-    if want_nftables and not nft_on:
-        warnings.append("nftables backstop skipped: rules.autonomous is prohibited")
+    # Explicit opt-in: the --nftables flag or backstop.nftables in the manifest. Default off. Never tied to autonomy.
+    nft_on = want_nftables or m["backstop"]["nftables"]
 
     files["scope.txt"] = _scope_txt(m, digest)
     files["policy.json"] = json.dumps(_policy(m, digest, nft_on), indent=2) + "\n"

@@ -44,7 +44,7 @@ test("scoped_http refuses every hostile target", async () => {
     await assert.rejects(
       scopedHttp({ url }, {
         scope, identity, env: {}, audit: new Audit(join(dir, "a.jsonl"), [], "x"),
-        limiter: new SharedLimiter({ dir, rps: 100 }), fetchImpl,
+        limiter: new SharedLimiter({ dir, rps: 100 }), fetchImpl, lookup: async () => [{ address: "93.184.216.34", family: 4 }],
       }),
       HttpRefusal,
       `scoped_http must refuse ${url}`,

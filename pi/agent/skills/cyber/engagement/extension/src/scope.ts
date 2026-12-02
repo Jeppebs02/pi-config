@@ -177,3 +177,10 @@ function matchesName(e: ScopeEntry, host: string): boolean {
   if (e.kind === "wildcard") return host.endsWith("." + e.value); // subdomains only, never the apex
   return false;
 }
+
+/** True if the IP literal lies inside the CIDR. Used by the DNS guard. */
+export function ipInCidr(ip: string, cidr: string): boolean {
+  const addr = parseIp(ip.replace(/^\[|\]$/g, ""));
+  if (!addr) return false;
+  return cidrContains(parseCidr(cidr), addr);
+}

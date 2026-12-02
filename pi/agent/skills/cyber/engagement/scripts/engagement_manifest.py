@@ -29,7 +29,7 @@ class ManifestError(Exception):
 
 REPO_ROOT_MARKER = ".git"
 TOP_REQUIRED = ("program", "scope", "rules", "origin", "identity")
-TOP_OPTIONAL = ("oob_collab", "notes", "code")
+TOP_OPTIONAL = ("oob_collab", "notes", "code", "backstop")
 RULE_KEYS = (
     "rate_limit_rps", "autonomous", "human_directed", "never_submit",
     "one_vuln_per_report", "social_eng", "dos", "own_accounts_only", "automated_scanning",
@@ -308,6 +308,14 @@ def _notes(v, errs):
     return {"free": free, "out_of_scope_classes": out}
 
 
+def _backstop(v, errs):
+    if v is None:
+        return {"nftables": False}
+    b = _obj(v, "backstop", errs, ("nftables",), ())
+    nft = b.get("nftables", False)
+    return {"nftables": _bool(nft, "backstop.nftables", errs) or False}
+
+
 def _code(v, base: Path, errs):
     if v is None:
         return {"source_paths": []}
@@ -359,6 +367,7 @@ def parse_manifest(text: str, base_dir: Path) -> dict:
         "oob_collab": _oob(data.get("oob_collab"), errs),
         "notes": _notes(data.get("notes"), errs),
         "code": _code(data.get("code"), base_dir, errs),
+        "backstop": _backstop(data.get("backstop"), errs),
     }
     if errs.items:
         raise ManifestError("\n".join(errs.items))

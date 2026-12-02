@@ -6,7 +6,8 @@
 //   - injects the native rate flag derived from rules.rate_limit_rps (scanners only; see below)
 //   - injects the identity header with the tool's native flag
 //   - checks every host/URL/range argument against the scope
-//   - scanner tools (ffuf, sqlmap, nmap, feroxbuster) run under the scanner claim with native rate flags
+//   - scanner tools (ffuf, sqlmap, nmap) run under the scanner claim with native rate flags
+//   - redirects are forced off (sqlmap --ignore-redirects); ffuf recursion is not allowed; feroxbuster is refused
 //
 // Honest limit: this is a policy over each tool's documented flags, not a sandbox. The tools
 // themselves can still open connections the policy did not see. The OS-level backstop (phase 5)
@@ -191,7 +192,7 @@ const FFUF: Spec = {
   scanner: true,
   flags: {
     "-u": 1, "-w": 1, "-H": 1, "-X": 1, "-d": 1, "-mc": 1, "-fc": 1, "-fs": 1, "-fw": 1, "-fl": 1,
-    "-ms": 1, "-mr": 1, "-t": 1, "-p": 1, "-timeout": 1, "-e": 1, "-recursion": 0, "-recursion-depth": 1,
+    "-ms": 1, "-mr": 1, "-t": 1, "-p": 1, "-timeout": 1, "-e": 1,
     "-ac": 0, "-s": 0, "-v": 0, "-o": 1, "-of": 1,
   },
   reserved: ["-rate"],
@@ -209,32 +210,6 @@ const FFUF: Spec = {
   },
 };
 
-const FEROX: Spec = {
-  bin: "feroxbuster",
-  scanner: true,
-  flags: {
-    "-u": 1, "-w": 1, "-H": 1, "-x": 1, "-t": 1, "-d": 1, "-s": 1, "-C": 1, "-k": 0, "-n": 0, "-q": 0,
-    "--timeout": 1, "-o": 1,
-  },
-  reserved: ["-a", "--user-agent", "--rate-limit"],
-  pathFlags: ["-o"],
-  urlFlags: ["-u"],
-  build(ctx, user) {
-    if (user.positional.length) throw new PolicyError("feroxbuster takes its target via -u only");
-    const urls = valuesOf(user, ["-u"]);
-    if (urls.length !== 1) throw new PolicyError("feroxbuster takes exactly one -u");
-    const target = urlTargetOf(urls[0], true);
-    assertScope(ctx.scope, target.host, "host");
-    checkHeaderArgs(user, ownedHeaderNames(ctx), null);
-    const own: string[] = ["--rate-limit", String(rateInt(ctx.rps))];
-    for (const h of ctx.identity) {
-      if (h.name.toLowerCase() === "user-agent") own.push("-a", h.value);
-      else own.push("-H", `${h.name}: ${h.value}`);
-    }
-    return { own, targets: [`${target.scheme}://${target.host}:${target.port}`] };
-  },
-};
-
 const SQLMAP: Spec = {
   bin: "sqlmap",
   scanner: true,
@@ -244,7 +219,7 @@ const SQLMAP: Spec = {
     "--tables": 0, "--columns": 0, "--dump": 0, "-D": 1, "-T": 1, "-C": 1, "--timeout": 1, "--retries": 1,
     "--flush-session": 0, "--output-dir": 1, "-v": 1, "--smart": 0, "--string": 1, "--not-string": 1, "--code": 1,
   },
-  reserved: ["--delay", "--threads", "--user-agent", "--headers", "--random-agent"],
+  reserved: ["--delay", "--threads", "--user-agent", "--headers", "--random-agent", "--ignore-redirects"],
   pathFlags: ["--output-dir"],
   urlFlags: ["-u"],
   build(ctx, user) {
@@ -255,7 +230,9 @@ const SQLMAP: Spec = {
     assertScope(ctx.scope, target.host, "host");
     checkHeaderArgs(user, ownedHeaderNames(ctx), null);
     const delay = (1 / ctx.rps).toFixed(3);
-    const own = ["--delay", delay, "--threads", "1"];
+    // Verified live: sqlmap follows redirects by default (10 requests to the redirect target);
+    // --ignore-redirects brings that to 0. Redirects must stay off so every hop is scope-checked.
+    const own = ["--delay", delay, "--threads", "1", "--ignore-redirects"];
     if (!user.flags.some((f) => f.name === "--batch")) own.push("--batch");
     const ua = ctx.identity.find((h) => h.name.toLowerCase() === "user-agent");
     if (ua) own.push(`--user-agent=${ua.value}`);
@@ -302,12 +279,21 @@ const NMAP: Spec = {
   },
 };
 
-const SPECS: Record<string, Spec> = { curl: CURL, ffuf: FFUF, feroxbuster: FEROX, sqlmap: SQLMAP, nmap: NMAP };
+const SPECS: Record<string, Spec> = { curl: CURL, ffuf: FFUF, sqlmap: SQLMAP, nmap: NMAP };
+
+/** Tools refused outright, with the reason. Verified live: feroxbuster follows a redirect by default (1 hit
+ *  to the redirect target) and -r follows 15. It has no flag that turns this off. */
+const REFUSED: Record<string, string> = {
+  feroxbuster:
+    "feroxbuster follows redirects and has no flag that disables it; refused until a scope-enforcing proxy contains it",
+};
 
 export const ALLOWED_TOOLS = Object.keys(SPECS);
+export const REFUSED_TOOLS = Object.keys(REFUSED);
 
 /** Plan an exec call. Throws PolicyError on any refusal; nothing is run here. */
 export function planExec(tool: string, args: string[], ctx: ExecCtx): ExecPlan {
+  if (Object.hasOwn(REFUSED, tool)) throw new PolicyError(REFUSED[tool]);
   const spec = Object.hasOwn(SPECS, tool) ? SPECS[tool] : undefined;
   if (!spec) throw new PolicyError(`tool ${JSON.stringify(tool)} is not on the exec allowlist (${ALLOWED_TOOLS.join(", ")})`);
   if (args.some((a) => /\0/.test(a))) throw new PolicyError("NUL bytes in arguments");

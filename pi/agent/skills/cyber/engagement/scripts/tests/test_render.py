@@ -94,15 +94,24 @@ class RenderTests(unittest.TestCase):
         files, _ = self.render_text(self.example_text())
         self.assertEqual(files["semgrep-targets.txt"].strip(), str((self.eng / "source" / "app-decompiled").resolve()))
 
-    def test_nftables_skipped_when_autonomous_prohibited(self):
-        files, warnings = self.render_text(base_doc(), nftables=True)  # autonomous: prohibited
+    def test_nftables_off_by_default(self):
+        files, _ = self.render_text(base_doc())
         self.assertNotIn("nftables.nft", files)
-        self.assertTrue(any("nftables backstop skipped" in w for w in warnings))
         self.assertFalse(json.loads(files["policy.json"])["nftables_enabled"])
 
+    def test_nftables_not_tied_to_autonomy(self):
+        # autonomous: prohibited does NOT disable an explicitly requested backstop
+        files, _ = self.render_text(base_doc(), nftables=True)
+        self.assertIn("nftables.nft", files)
+        self.assertTrue(json.loads(files["policy.json"])["nftables_enabled"])
+
+    def test_nftables_from_manifest_field(self):
+        text = base_doc() + "backstop:\n  nftables: true\n"
+        files, _ = self.render_text(text)
+        self.assertIn("nftables.nft", files)
+
     def test_nftables_rendered_when_allowed(self):
-        text = replace_line(base_doc(), "autonomous: prohibited", "autonomous: allowed")
-        text = replace_line(text, "web: [app.example.com]", "web: [app.example.com, 10.0.0.0/24, 2001:db8::/32]")
+        text = replace_line(base_doc(), "web: [app.example.com]", "web: [app.example.com, 10.0.0.0/24, 2001:db8::/32]")
         files, warnings = self.render_text(text, nftables=True)
         nft = files["nftables.nft"]
         self.assertIn("policy drop;", nft)
@@ -113,8 +122,7 @@ class RenderTests(unittest.TestCase):
 
     def test_write_and_stale_artifact_removal(self):
         out = self.eng / ".engagement"
-        text = replace_line(base_doc(), "autonomous: prohibited", "autonomous: allowed")
-        self.eng_yaml.write_text(text, encoding="utf-8")
+        self.eng_yaml.write_text(base_doc(), encoding="utf-8")
         with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
             self.assertEqual(render.main([str(self.eng_yaml), "--nftables"]), 0)
         self.assertTrue((out / "nftables.nft").exists())

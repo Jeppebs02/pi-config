@@ -104,11 +104,21 @@ test("sqlmap: delay and single thread derived from the rate, user delay is reser
   refuses("sqlmap", ["-u", "https://app.example.com/?id=1", "--delay", "0"]);
 });
 
-test("feroxbuster: rate limit injected, user agent via -a from identity, -a is reserved", () => {
-  const p = planExec("feroxbuster", ["-u", "https://app.example.com/", "-w", "w.txt"], ctx({ rps: 5 }));
-  assert.equal(p.argv[p.argv.indexOf("--rate-limit") + 1], "5");
-  assert.equal(p.argv[p.argv.indexOf("-a") + 1], "BugBounty/1.0 token/T");
-  refuses("feroxbuster", ["-u", "https://app.example.com/", "-a", "evil"]);
+test("feroxbuster is refused: it follows redirects and has no flag to disable them", () => {
+  refuses("feroxbuster", ["-u", "https://app.example.com/", "-w", "w.txt"]);
+  refuses("feroxbuster", ["-u", "https://app.example.com/", "-r"]);
+});
+
+test("ffuf: redirect-based recursion and -r are refused (they can leave the host)", () => {
+  refuses("ffuf", ["-u", "https://app.example.com/FUZZ", "-recursion"]);
+  refuses("ffuf", ["-u", "https://app.example.com/FUZZ", "-recursion-depth", "2"]);
+  refuses("ffuf", ["-u", "https://app.example.com/FUZZ", "-r"]);
+});
+
+test("sqlmap: redirects are forced off with --ignore-redirects, and the caller cannot pass it", () => {
+  const p = planExec("sqlmap", ["-u", "https://app.example.com/?id=1"], ctx());
+  assert.ok(p.argv.includes("--ignore-redirects"));
+  refuses("sqlmap", ["-u", "https://app.example.com/?id=1", "--ignore-redirects"]);
 });
 
 test("nmap: discovery only; scripts, version detection and OS detection are refused", () => {

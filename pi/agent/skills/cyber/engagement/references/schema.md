@@ -76,15 +76,20 @@ is rejected anywhere in the file. The only allowed form is a `*_env` key.
 `source_paths`: relative paths inside the engagement folder. They must exist, and they cannot
 use `..`, absolute paths, or symlinks that escape the folder. Used as semgrep targets.
 
+## backstop (optional)
+| Key | Type | Notes |
+|---|---|---|
+| `nftables` | bool | Default `false`. Renders the OS-level egress backstop. Independent of `autonomous`. |
+
 ## Rendered outputs (`<engagement>/.engagement/`)
 | File | Contents |
 |---|---|
 | `scope.txt` | `allow\|deny <host\|wildcard\|cidr> <value>` lines. Default deny. |
 | `policy.json` | Global rate cap, Burp throttle (= rate_limit_rps), autonomous flag, mobile ids, out-of-scope classes. |
 | `identity.json` | User agent, fallback header, token env var name. Never the value. |
-| `burp-scope.json` | Burp project scope as regex, drop-out-of-scope on, throttle. CIDRs are listed as unmapped. |
+| `burp-scope.json` | Burp project scope as regex, drop-out-of-scope on, throttle. CIDRs and wildcards are listed as unmapped (Burp cannot hold them). |
 | `semgrep-targets.txt` | Absolute paths of `code.source_paths`. |
-| `nftables.nft` | Only with `render.py --nftables` and `autonomous: allowed`. Opt-in. |
+| `nftables.nft` | Only with `render.py --nftables` or `backstop.nftables: true`. Explicit opt-in, default off. Not tied to `autonomous`. |
 
 The TypeScript enforcement reads only these outputs. It never parses `engagement.yaml`.
 `source_sha256` in each JSON file ties it to the manifest it came from.

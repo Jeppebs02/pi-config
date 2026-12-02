@@ -29,6 +29,7 @@ import type { Identity } from "./src/manifest.ts";
 import { planExec, PolicyError } from "./src/exec-policy.ts";
 import { runArgv } from "./src/exec-run.ts";
 import { scopedHttp, HttpRefusal } from "./src/http.ts";
+import { guardHost } from "./src/dns-guard.ts";
 import { SharedLimiter } from "./src/limiter.ts";
 import { ScannerClaim } from "./src/scanner.ts";
 import type { Scope } from "./src/scope.ts";
@@ -73,6 +74,30 @@ async function findRepoRoot(): Promise<string> {
       d = up;
     }
   }
+}
+
+/** Hosts behind a list of targets: "scheme://host:port" strings, or plain host / IP / cidr items (nmap). */
+function hostsOf(targets: string[]): string[] {
+  const out: string[] = [];
+  for (const t of targets) {
+    if (/^https?:\/\//i.test(t)) {
+      try {
+        out.push(new URL(t).hostname.replace(/^\[|\]$/g, ""));
+      } catch {
+        out.push(t);
+      }
+    } else if (!t.includes("/")) {
+      out.push(t);
+    } // cidr ranges are checked against the scope as ranges; DNS does not apply
+  }
+  return out;
+}
+
+/** DNS guard for every host behind a call. Returns the resolved addresses, or throws DnsGuardError. */
+async function dnsGuardAll(targets: string[], scope: Scope): Promise<Record<string, string[]>> {
+  const resolved: Record<string, string[]> = {};
+  for (const h of hostsOf(targets)) resolved[h] = (await guardHost(h, scope)).addresses;
+  return resolved;
 }
 
 function text(t: string, details: Record<string, unknown> = {}) {
@@ -179,6 +204,13 @@ export default function engagement(pi: ExtensionAPI) {
         await state.audit.write({ event: "refuse", tool: name, decision: "deny", reason: g.reason, request: input });
         return { block: true, reason: g.reason };
       }
+      let resolved: Record<string, string[]>;
+      try {
+        resolved = await dnsGuardAll(g.targets, state.scope);
+      } catch (e) {
+        await state.audit.write({ event: "refuse", tool: name, decision: "deny", reason: (e as Error).message, request: input });
+        return { block: true, reason: (e as Error).message };
+      }
       let ids: string[];
       try {
         ids = await state.limiter.take(g.tokens);
@@ -192,7 +224,7 @@ export default function engagement(pi: ExtensionAPI) {
         decision: "allow",
         targets: g.targets,
         request: g.args,
-        detail: { hasUI: ctx.hasUI },
+        detail: { hasUI: ctx.hasUI, resolved },
       });
       for (const k of Object.keys(input)) delete input[k];
       Object.assign(input, g.args);
@@ -244,10 +276,10 @@ export default function engagement(pi: ExtensionAPI) {
     label: "Scoped exec",
     defaultActive: false,
     description:
-      "Run one allowlisted security tool (curl, ffuf, feroxbuster, sqlmap, nmap) with an argv array. No shell. " +
+      "Run one allowlisted security tool (curl, ffuf, sqlmap, nmap) with an argv array. No shell. " +
       "Targets are scope-checked. Scanners claim all egress while they run and use the tool's native rate flag.",
     parameters: Type.Object({
-      tool: Type.String({ description: "curl | ffuf | feroxbuster | sqlmap | nmap" }),
+      tool: Type.String({ description: "curl | ffuf | sqlmap | nmap" }),
       args: Type.Array(Type.String(), { description: "Arguments, one token per item, no shell syntax" }),
     }),
     async execute(_id, params, signal, _onUpdate, ctx) {
@@ -267,13 +299,20 @@ export default function engagement(pi: ExtensionAPI) {
         return text(`refused: ${reason}`, { refused: true });
       }
 
+      let resolved: Record<string, string[]>;
+      try {
+        resolved = await dnsGuardAll(plan.targets, st.scope);
+      } catch (e) {
+        await st.audit.write({ event: "refuse", tool: "scoped_exec", decision: "deny", reason: (e as Error).message, request: { tool: params.tool, args: params.args } });
+        return text(`refused: ${(e as Error).message}`, { refused: true });
+      }
       await st.audit.write({
         event: "intent",
         tool: "scoped_exec",
         decision: "allow",
         targets: plan.targets,
         request: { bin: plan.bin, argv: plan.argv },
-        detail: { scanner: plan.scanner, hasUI: ctx.hasUI },
+        detail: { scanner: plan.scanner, hasUI: ctx.hasUI, resolved },
       });
 
       const run = new AbortController();

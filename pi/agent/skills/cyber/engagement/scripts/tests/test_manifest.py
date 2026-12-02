@@ -83,6 +83,10 @@ class ManifestTests(unittest.TestCase):
         text = replace_line(base_doc(), "never_submit: true", "never_submit: false")
         self.assertRejects(text, "rules.never_submit: must be true")
 
+    def test_backstop_must_be_boolean(self):
+        text = base_doc() + "backstop:\n  nftables: 'yes'\n"
+        self.assertRejects(text, "backstop.nftables")
+
     def test_authorized_only_must_be_true(self):
         text = replace_line(base_doc(), "authorized_only: true", "authorized_only: false")
         self.assertRejects(text, "origin.authorized_only")

@@ -12,6 +12,7 @@ import type { Identity } from "./manifest.ts";
 import type { SharedLimiter } from "./limiter.ts";
 import type { Scope } from "./scope.ts";
 import { assertHostMatchesTarget, parseHostHeader, parseUrlTarget, TargetError } from "./target.ts";
+import { DnsGuardError, guardHost, type Lookup } from "./dns-guard.ts";
 
 export class HttpRefusal extends Error {}
 
@@ -30,6 +31,8 @@ export interface ScopedHttpDeps {
   limiter: SharedLimiter;
   audit: Audit;
   fetchImpl?: typeof fetch;
+  /** Injectable resolver for tests. Defaults to the system resolver. */
+  lookup?: Lookup;
 }
 
 export interface ScopedHttpResult {
@@ -73,10 +76,17 @@ export async function scopedHttp(args: ScopedHttpArgs, deps: ScopedHttpDeps): Pr
     throw await refuse(deps, args, (e as IdentityError).message);
   }
 
+  let resolved: string[];
+  try {
+    resolved = (await guardHost(target.host, deps.scope, deps.lookup)).addresses;
+  } catch (e) {
+    throw await refuse(deps, args, (e as DnsGuardError).message);
+  }
+
   const targetStr = `${target.scheme}://${target.host}:${target.port}`;
   // Replayable record: caller-visible parts, with identity headers shown as redacted values by the audit layer.
   const request = { method, url: args.url, headers, body: args.body ?? "" };
-  await deps.audit.write({ event: "intent", tool: "scoped_http", decision: "allow", targets: [targetStr], request });
+  await deps.audit.write({ event: "intent", tool: "scoped_http", decision: "allow", targets: [targetStr], request, detail: { resolved } });
 
   const ids = await deps.limiter.take(1);
   let res: Response;

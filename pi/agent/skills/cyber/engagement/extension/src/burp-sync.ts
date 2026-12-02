@@ -32,19 +32,24 @@ export function planScopeSync(art: Artifacts): SyncPlan {
   const probes: SyncPlan["probes"] = [];
   const unverified: string[] = [];
   for (const e of art.scopeEntries) {
+    // Verified live (throwaway project): /scope/include accepts "https://<host>" (no /*) and
+    // /scope/check then reports in_scope true. Wildcard and regex forms are rejected with 400, and
+    // CIDRs have no host pattern. Those entries stay enforced by the tool gate; Burp cannot hold them.
     if (e.kind === "cidr") {
-      unverified.push(`${e.verb} cidr ${e.value}: no Burp host pattern; out of Burp scope by design`);
+      unverified.push(`${e.verb} cidr ${e.value}: no Burp pattern; enforced by the tool gate only`);
       continue;
     }
-    const host = e.kind === "wildcard" ? `*.${e.value}` : e.value;
-    const pattern = `https://${host}/*`;
+    if (e.kind === "wildcard") {
+      unverified.push(`${e.verb} wildcard *.${e.value}: Burp rejects wildcard patterns; enforced by the tool gate only`);
+      continue;
+    }
+    const pattern = `https://${e.value}`;
     if (e.verb === "allow") {
-      includes.push({ pattern, host });
-      probes.push({ url: `https://${e.kind === "wildcard" ? "probe." + e.value : e.value}/`, expect: true, why: `allow ${e.kind} ${e.value}` });
-      if (e.kind === "wildcard") unverified.push(`wildcard ${e.value}: verify the pattern ${pattern} matches a subdomain`);
+      includes.push({ pattern, host: e.value });
+      probes.push({ url: `https://${e.value}/`, expect: true, why: `allow host ${e.value}` });
     } else {
-      excludes.push({ pattern, host });
-      probes.push({ url: `https://${e.kind === "wildcard" ? "probe." + e.value : e.value}/`, expect: false, why: `deny ${e.kind} ${e.value}` });
+      excludes.push({ pattern, host: e.value });
+      probes.push({ url: `https://${e.value}/`, expect: false, why: `deny host ${e.value}` });
     }
   }
   probes.push({ url: "https://canary-not-in-scope.invalid/", expect: false, why: "default deny canary" });

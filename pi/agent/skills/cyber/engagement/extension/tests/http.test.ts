@@ -31,6 +31,7 @@ async function setup(auditDir?: string) {
       limiter: new SharedLimiter({ dir, rps: 100 }),
       audit: new Audit(file, [TOKEN], "abc123"),
       fetchImpl: fakeFetch,
+      lookup: async () => [{ address: "93.184.216.34", family: 4 }],
     },
   };
 }

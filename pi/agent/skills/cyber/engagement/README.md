@@ -49,6 +49,9 @@ If cwd is outside `$HOME`, only cwd is searched. The banner `ENGAGEMENT: <name> 
 - **Rate:** one global bucket for every request (capacity 1, so no bursts, at least 1/rps apart). Each request holds an in-flight entry until it finishes. A scanner claims ALL egress: it waits for in-flight requests to finish, blocks new grants while it runs, and is killed if its heartbeat claim is lost. Scanners also get the tool's native rate flag.
 - **Identity:** every request carries the identity headers. Burp gets them as arguments, raw requests as inserted header lines, exec tools as their own flags.
 - **Exec:** argv only, no shell. Per-tool flag allowlist: unknown flags are refused. Interpreters are not allowed.
+- **Redirects (verified live on loopback):** curl does not follow by default (`-L` not allowed). ffuf does not follow by default (`-r` refused, and `-recursion` is refused because it is redirect-based). sqlmap follows by default (10 hits) and is forced to `--ignore-redirects` (0 hits). feroxbuster follows one redirect by default with `-r` following 15, and has no flag to disable it, so it is refused until a scope-enforcing proxy contains it.
+- **DNS guard (interim):** before any connection, every host (scoped_http, Burp, exec) is resolved and refused if any answer is loopback, RFC1918, CGNAT, link-local (including 169.254.169.254), ULA or multicast, unless an allow cidr in the manifest explicitly covers it. Resolved IPs go into the audit log. Known limit: check-then-connect, so DNS rebinding is not closed until the nftables backstop.
+- **nftables backstop:** explicit opt-in (`render.py --nftables` or `backstop.nftables: true`), default off, and not tied to autonomy.
 - **Burp tools:** class A (read/local) allowed. Class B gated. Everything else off: scanners, config-editing, direct-send tools, `render_response`, `send_batch` (until paced per request), and anything unknown.
 - **Scanner tools (exec):** gated on scope and rate like every other tool. They are not gated on who is at the keyboard. Autonomy is advisory only (see below).
 - **Autonomy (soft):** `rules.autonomous` and whether a human is present are logged in the banner and the audit trail. They never empty the toolset or refuse a tool you requested.
@@ -61,7 +64,7 @@ If cwd is outside `$HOME`, only cwd is searched. The banner `ENGAGEMENT: <name> 
 - The exec policy is a per-tool flag allowlist, not a sandbox. The OS-level backstop (nftables, phase 5) is the containment for what the policy cannot see.
 - nmap is discovery only: no scripts, version detection or OS detection, because none of them can carry the identity header.
 - `request_sequence`, `modify_and_resend`, `send_via_proxy`, `helper_login` and the active-scan family are off. Each is listed with its reason in `burp-gate.ts`.
-- The Burp scope pattern format (`https://<host>/*`) and wildcard behaviour are unverified until Burp runs.
+- Burp scope: verified in a throwaway project that `https://<host>` (no `/*`) is accepted and `/scope/check` then reports in scope. Wildcards and regexes are rejected by Burp, so wildcard and CIDR entries are enforced by the tool gate only.
 - Identity token placement (appended to the fallback header value, or to the User-Agent) is an assumption to confirm against the program's requirement text.
 - Tokens passed as exec arguments are visible to same-user processes via `/proc` while the tool runs.
 
