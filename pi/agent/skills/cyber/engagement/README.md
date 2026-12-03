@@ -3,7 +3,7 @@
 Enforcement for authorized testing engagements. Cyber rules apply only when an `engagement.yaml`
 is found from the working directory up to `$HOME`. Without one, this layer does nothing.
 
-**Status: phases 1 and 2 are built and tested. Phase 2 is NOT WIRED into Pi** (see "Wiring" below).
+**Status: phases 1 to 3 are built and tested. Phases 2 and 3 are NOT WIRED into Pi** (see "Wiring" below).
 
 ## Activation model
 
@@ -73,6 +73,25 @@ If cwd is outside `$HOME`, only cwd is searched. The banner `ENGAGEMENT: <name> 
 The extension is `extension/index.ts`. It is not in `pi/agent/extensions/`, so Pi does not load it.
 Wire it only after the live checks pass: run burp-mcp `/status` and `/scope/check` against a running Burp,
 confirm the pattern format, then symlink or copy `extension/` to `pi/agent/extensions/engagement/`.
+
+## Findings and oracles (phase 3)
+
+- **Oracles** (`src/oracles/`): deterministic checks. A finding is `confirmed` only when one passes.
+  - `sqli`: boolean and in-band canary, in string and numeric contexts. No time-based check.
+  - `oob`: SSRF and XSS through the OOB provider. The callback domain must sit under `oob_collab`. A DNS-only hit is `needs_manual`.
+  - `idor`: known records, two accounts. Owner control must pass, then the attacker must get the owner's value.
+- **Tools:** `oracle_check` runs one oracle and returns a `check_id`. `finding_draft` records a finding from that
+  `check_id`. Target, evidence and PoC come from the check, so the model cannot set a verdict.
+- **Storage:** `<engagement>/findings/<id>.md` (machine record in the first json block) and `<id>.http`. The folder
+  must not resolve inside the repo, or the write is refused. `known-records.json` lives there too; it holds env var
+  names, never values.
+- **PoCs:** curl and raw HTTP from the same captured request. The token, cookies and any auth header are
+  `$ENGAGEMENT_TOKEN` or `$ENG_<HEADER>` references. Export them before running. Values are never written.
+- **Dedup:** fingerprint = hash(vuln_class, host, normalized endpoint, method, param). Numeric and UUID segments
+  become `{id}` and query values are dropped. A second finding with the same fingerprint is refused.
+- **OOB poll exemption:** `policy.oob_host` allows GET on the provider's poll path only. It never adds target scope.
+  No HTTP-based provider is wired yet; the Burp Collaborator adapter uses the local burp-mcp API, whose
+  `/collaborator/*` paths are unverified (check them live before a run).
 
 ## Tests
 

@@ -184,3 +184,17 @@ export function ipInCidr(ip: string, cidr: string): boolean {
   if (!addr) return false;
   return cidrContains(parseCidr(cidr), addr);
 }
+
+/**
+ * Poll exemption for an OOB provider. Separate from target scope: it never adds a target. It allows
+ * exactly one shape of request: GET to the configured oob_collab host, on the provider's poll path.
+ */
+export function decideOobPoll(host: string, method: string, path: string, oobHost: string | null, pollPrefix: string): Decision {
+  if (oobHost === null || oobHost === "") return { allowed: false, reason: "no oob_collab configured" };
+  if (normalizeHost(host) !== normalizeHost(oobHost)) return { allowed: false, reason: `${host} is not the oob_collab host` };
+  if (method.toUpperCase() !== "GET") return { allowed: false, reason: "OOB poll must be GET" };
+  if (pollPrefix === "" || !path.startsWith(pollPrefix) || path.includes("..")) {
+    return { allowed: false, reason: `OOB poll path must start with ${pollPrefix || "(no poll path configured)"}` };
+  }
+  return { allowed: true, reason: "OOB poll exemption" };
+}

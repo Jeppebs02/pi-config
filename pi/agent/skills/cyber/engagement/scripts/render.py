@@ -81,6 +81,8 @@ def _policy(m: dict, digest: str, nftables: bool) -> dict:
             "ios_app_ids": list(m["scope"]["ios"]),
         },
         "nftables_enabled": nftables,
+        # OOB provider host for the poll exemption only. Not a target scope entry.
+        "oob_host": (m.get("oob_collab") or {}).get("host"),
     }
 
 

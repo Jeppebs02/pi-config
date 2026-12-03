@@ -66,6 +66,9 @@ is rejected anywhere in the file. The only allowed form is a `*_env` key.
 ## oob_collab (optional)
 `host`: a plain hostname (no wildcard or IP). `provider`: informational.
 
+Rendered as `policy.json: oob_host`. It is a poll exemption only: GET on the provider's poll path. It never
+adds a target scope entry. Oracles require the provider's callback domain to sit under this host.
+
 ## notes (optional)
 | Key | Type | Notes |
 |---|---|---|

@@ -10,7 +10,7 @@ import { injectHeaders, IdentityError } from "./identity.ts";
 import type { Audit } from "./audit.ts";
 import type { Identity } from "./manifest.ts";
 import type { SharedLimiter } from "./limiter.ts";
-import type { Scope } from "./scope.ts";
+import { decideOobPoll, type Scope } from "./scope.ts";
 import { assertHostMatchesTarget, parseHostHeader, parseUrlTarget, TargetError } from "./target.ts";
 import { DnsGuardError, guardHost, type Lookup } from "./dns-guard.ts";
 
@@ -22,6 +22,11 @@ export interface ScopedHttpArgs {
   headers?: Record<string, string>;
   body?: string;
   timeout_ms?: number;
+  /**
+   * "target" (default) is checked against target scope. "oob_poll" is the poll exemption: only GET to
+   * the oob_collab host on the provider's poll path. The model-facing tool never sets this.
+   */
+  purpose?: "target" | "oob_poll";
 }
 
 export interface ScopedHttpDeps {
@@ -33,6 +38,8 @@ export interface ScopedHttpDeps {
   fetchImpl?: typeof fetch;
   /** Injectable resolver for tests. Defaults to the system resolver. */
   lookup?: Lookup;
+  /** The oob_collab host and the poll path prefix for the poll exemption. */
+  oob?: { host: string | null; pollPrefix: string };
 }
 
 export interface ScopedHttpResult {
@@ -56,7 +63,10 @@ export async function scopedHttp(args: ScopedHttpArgs, deps: ScopedHttpDeps): Pr
   } catch (e) {
     throw await refuse(deps, args, `URL refused: ${(e as TargetError).message}`);
   }
-  const d = deps.scope.decideHost(target.host);
+  const d =
+    args.purpose === "oob_poll"
+      ? decideOobPoll(target.host, method, new URL(args.url).pathname, deps.oob?.host ?? null, deps.oob?.pollPrefix ?? "")
+      : deps.scope.decideHost(target.host);
   if (!d.allowed) throw await refuse(deps, args, `connection target ${target.host}: ${d.reason}`);
 
   for (const [k, v] of Object.entries(args.headers ?? {})) {

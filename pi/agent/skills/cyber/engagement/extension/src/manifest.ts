@@ -33,6 +33,7 @@ export interface Policy {
   out_of_scope_classes: string[];
   mobile: { android_packages: string[]; ios_app_ids: string[] };
   nftables_enabled: boolean;
+  oob_host: string | null; // oob_collab.host, or null when none is configured
 }
 
 export interface BurpScope {

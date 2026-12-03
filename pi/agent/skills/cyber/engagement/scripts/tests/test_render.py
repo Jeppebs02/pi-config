@@ -33,6 +33,21 @@ class RenderTests(unittest.TestCase):
     def example_text(self):
         return EXAMPLE.read_text(encoding="utf-8")
 
+    def test_oob_host_is_rendered_into_policy_only(self):
+        files, _ = self.render_text(self.example_text())
+        policy = json.loads(files["policy.json"])
+        self.assertEqual(policy["oob_host"], "oob.example.org")
+        # The OOB host is a poll exemption, never a target scope line.
+        self.assertNotIn("oob.example.org", files["scope.txt"])
+
+    def test_oob_host_is_null_without_oob_collab(self):
+        text = self.example_text()
+        start = text.index("oob_collab:")
+        end = text.find("\n\n", start)
+        without = text[:start] + (text[end:] if end != -1 else "")
+        files, _ = self.render_text(without)
+        self.assertIsNone(json.loads(files["policy.json"])["oob_host"])
+
     def test_example_scope_txt(self):
         files, _ = self.render_text(self.example_text())
         lines = files["scope.txt"].splitlines()
