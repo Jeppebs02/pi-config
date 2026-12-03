@@ -37,7 +37,7 @@ test("four concurrent processes share one bucket: no two grants closer than the 
   const all = runs.flat().sort((a, b) => a - b);
   assert.equal(all.length, 60);
   for (let i = 1; i < all.length; i++) {
-    assert.ok(all[i] - all[i - 1] >= 8, `grants ${i - 1}->${i} only ${all[i] - all[i - 1]} ms apart`);
+    assert.ok(all[i] - all[i - 1] >= 1000 / rps, `grants ${i - 1}->${i} only ${all[i] - all[i - 1]} ms apart`);
   }
 });
 

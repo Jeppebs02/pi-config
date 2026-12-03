@@ -22,15 +22,18 @@ const writeState = (dir: string, s: unknown) => fs.writeFile(join(dir, "limiter.
 
 test("grants are at least 1/rps apart within one process, even when requested together", async () => {
   const dir = await mkdir();
-  const lim = new SharedLimiter({ dir, rps: 50 });
-  const stamps: number[] = [];
+  // Grant times come from the limiter's own clock (onGrant), not from when each await resumed. Resumption
+  // can lag the grant by an event-loop stall, which made the old resolution-time check flaky under load.
+  const grants: number[] = [];
+  const lim = new SharedLimiter({ dir, rps: 50, onGrant: (t) => grants.push(t) });
   await Promise.all(Array.from({ length: 5 }, async () => {
     const ids = await lim.take(1);
-    stamps.push(Date.now());
     await lim.leave(ids);
   }));
-  stamps.sort((a, b) => a - b);
-  for (let i = 1; i < stamps.length; i++) assert.ok(stamps[i] - stamps[i - 1] >= 14, `gap ${stamps[i] - stamps[i - 1]} ms`);
+  grants.sort((a, b) => a - b);
+  assert.equal(grants.length, 5);
+  const interval = 1000 / 50; // 20 ms
+  for (let i = 1; i < grants.length; i++) assert.ok(grants[i] - grants[i - 1] >= interval, `gap ${grants[i] - grants[i - 1]} ms`);
 });
 
 test("four processes share one bucket: no two grants closer than the interval", async () => {
@@ -38,7 +41,7 @@ test("four processes share one bucket: no two grants closer than the interval", 
   const runs = await Promise.all([0, 1, 2, 3].map(() => run([dir, "100", "grant", "15"])));
   const all = runs.flatMap((r) => JSON.parse(r) as number[]).sort((a, b) => a - b);
   assert.equal(all.length, 60);
-  for (let i = 1; i < all.length; i++) assert.ok(all[i] - all[i - 1] >= 8, `gap ${all[i] - all[i - 1]} ms`);
+  for (let i = 1; i < all.length; i++) assert.ok(all[i] - all[i - 1] >= 1000 / 100, `gap ${all[i] - all[i - 1]} ms`);
 });
 
 test("a scanner claim in one process blocks grants in another for the whole claim window", async () => {

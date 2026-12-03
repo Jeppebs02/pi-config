@@ -31,6 +31,8 @@ export interface LimiterOptions {
   inflightTtlMs?: number;
   now?: () => number;
   sleep?: (ms: number) => Promise<void>;
+  /** Observability only: called with the limiter's own clock reading for each grant, after it is persisted. */
+  onGrant?: (grantedAt: number) => void;
 }
 
 interface Exclusive {
@@ -58,6 +60,7 @@ export class SharedLimiter {
   private readonly inflightTtlMs: number;
   private readonly now: () => number;
   private readonly sleep: (ms: number) => Promise<void>;
+  private readonly onGrant: ((grantedAt: number) => void) | undefined;
 
   constructor(opts: LimiterOptions) {
     if (!(opts.rps > 0) || !Number.isFinite(opts.rps)) throw new LimiterError("rps must be a positive number");
@@ -69,6 +72,7 @@ export class SharedLimiter {
     this.inflightTtlMs = opts.inflightTtlMs ?? 15 * 60_000;
     this.now = opts.now ?? Date.now;
     this.sleep = opts.sleep ?? sleepDefault;
+    this.onGrant = opts.onGrant;
   }
 
   /**
@@ -193,6 +197,7 @@ export class SharedLimiter {
     s.updatedAt = t;
     s.inflight[id] = t + this.inflightTtlMs;
     await this.writeState(s);
+    this.onGrant?.(t);
     return { ok: true, id };
   }
 
