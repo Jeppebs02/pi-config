@@ -1,66 +1,95 @@
-// Burp Collaborator as the OOB provider (oob_collab for Pluto). Talks to the local burp-mcp REST API the
-// same way burp-sync.ts does. This is local tooling, not target egress, so it does not go through
-// scopedHttp.
+// Burp Collaborator as the OOB provider. Calls the same local REST API that burp-mcp uses for its
+// collaborator_generate and collaborator_poll tools (burp_mcp/tools/collaborator.py):
+//   POST /collaborator/generate  body {count}            -> generated payload(s)
+//   GET  /collaborator/poll      query payload_id=<id>  -> interactions correlated to that payload
+// Verified against the burp-mcp source. Local tooling, not target egress, so it does not go through scopedHttp.
 //
-// UNVERIFIED: the /collaborator/generate and /collaborator/poll paths and their response shapes are
-// assumptions. Check them against a running Burp before a live run (same rule as burp-sync.ts). The
-// adapter accepts either a `payload` or a `domain` field so a small shape difference fails loudly
-// instead of silently.
+// NOT YET VERIFIED LIVE: the response bodies. The source does not define them (it returns Burp's JSON as is).
+// parseGenerate and parsePoll accept the shapes we expect and throw on anything else, so a mismatch fails
+// loudly on the first live run. Confirm against a running Burp before trusting an oracle verdict.
 
 import type { OobInteraction, OobProvider } from "./oracles/oob.ts";
 
 export class BurpCollaboratorError extends Error {}
 
+type Json = Record<string, unknown>;
+const isObj = (v: unknown): v is Json => typeof v === "object" && v !== null && !Array.isArray(v);
+
+/** Pull the callback domain and the payload id out of a generate response. */
+export function parseGenerate(r: unknown): { domain: string; payloadId: string } {
+  if (!isObj(r)) throw new BurpCollaboratorError("collaborator/generate: response is not an object");
+  const first = Array.isArray(r.payloads) ? r.payloads[0] : undefined;
+  const candidate: unknown = first ?? r;
+  if (typeof candidate === "string") {
+    throw new BurpCollaboratorError("collaborator/generate: payload id missing; the response shape needs live verification");
+  }
+  if (!isObj(candidate)) throw new BurpCollaboratorError("collaborator/generate: no payload object in response");
+  const domain = [candidate.domain, candidate.payload, candidate.host].find((x) => typeof x === "string" && x !== "");
+  const payloadId = [candidate.payload_id, candidate.id].find((x) => typeof x === "string" && x !== "");
+  if (typeof domain !== "string" || typeof payloadId !== "string") {
+    throw new BurpCollaboratorError("collaborator/generate: expected a domain and a payload id; the response shape needs live verification");
+  }
+  return { domain, payloadId };
+}
+
+/** Map a poll response to interactions. The canary is searched in the JSON text of each item. */
+export function parsePoll(r: unknown): OobInteraction[] {
+  const list = Array.isArray(r) ? r : isObj(r) && Array.isArray(r.interactions) ? r.interactions : null;
+  if (list === null) throw new BurpCollaboratorError("collaborator/poll: no interaction list in response");
+  return list.map((x) => {
+    const o = isObj(x) ? x : {};
+    return {
+      protocol: String(o.type ?? o.protocol ?? "unknown").toLowerCase(),
+      remote: String(o.client_ip ?? o.remote ?? o.client ?? ""),
+      raw: JSON.stringify(x),
+    };
+  });
+}
+
 export class BurpCollaborator implements OobProvider {
   base: string;
   key: string;
   fetchImpl: typeof fetch;
+  payloadId: string | null;
   domain: string | null;
 
   constructor(base: string, key: string, fetchImpl: typeof fetch = fetch) {
     this.base = base;
     this.key = key;
     this.fetchImpl = fetchImpl;
+    this.payloadId = null;
     this.domain = null;
   }
 
-  async call(path: string, body: unknown): Promise<unknown> {
-    const res = await this.fetchImpl(this.base + path, {
-      method: "POST",
+  async request(method: "GET" | "POST", path: string, opts: { query?: Record<string, string>; body?: unknown } = {}): Promise<unknown> {
+    const url = new URL(this.base + path);
+    for (const [k, v] of Object.entries(opts.query ?? {})) url.searchParams.set(k, v);
+    const res = await this.fetchImpl(url.toString(), {
+      method,
       headers: { "X-API-Key": this.key, "Content-Type": "application/json" },
-      body: JSON.stringify(body),
+      body: method === "POST" ? JSON.stringify(opts.body ?? {}) : undefined,
       signal: AbortSignal.timeout(15000),
     });
     const text = await res.text();
-    if (!res.ok) throw new BurpCollaboratorError(`${path} returned HTTP ${res.status}`);
+    if (!res.ok) throw new BurpCollaboratorError(`${method} ${path} returned HTTP ${res.status}`);
     try {
       return JSON.parse(text);
     } catch {
-      throw new BurpCollaboratorError(`${path} did not return JSON`);
+      throw new BurpCollaboratorError(`${method} ${path} did not return JSON`);
     }
   }
 
   async callbackDomain(): Promise<string> {
-    if (this.domain) return this.domain;
-    const r = (await this.call("/collaborator/generate", {})) as Record<string, unknown>;
-    const d = typeof r.payload === "string" ? r.payload : typeof r.domain === "string" ? r.domain : null;
-    if (!d) throw new BurpCollaboratorError("collaborator/generate returned no payload or domain");
-    this.domain = d;
-    return d;
+    if (this.domain && this.payloadId) return this.domain;
+    const g = parseGenerate(await this.request("POST", "/collaborator/generate", { body: { count: 1 } }));
+    this.domain = g.domain;
+    this.payloadId = g.payloadId;
+    return g.domain;
   }
 
   async poll(): Promise<OobInteraction[]> {
-    const domain = await this.callbackDomain();
-    const r = (await this.call("/collaborator/poll", { payload: domain })) as unknown;
-    const list = Array.isArray(r) ? r : Array.isArray((r as { interactions?: unknown }).interactions) ? (r as { interactions: unknown[] }).interactions : null;
-    if (!list) throw new BurpCollaboratorError("collaborator/poll returned no interaction list");
-    return list.map((x) => {
-      const o = x as Record<string, unknown>;
-      return {
-        protocol: String(o.type ?? o.protocol ?? "unknown").toLowerCase(),
-        remote: String(o.client_ip ?? o.remote ?? ""),
-        raw: JSON.stringify(x),
-      };
-    });
+    await this.callbackDomain();
+    const r = await this.request("GET", "/collaborator/poll", { query: { payload_id: this.payloadId as string } });
+    return parsePoll(r);
   }
 }
