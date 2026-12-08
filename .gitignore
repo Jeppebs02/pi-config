@@ -57,3 +57,8 @@ audit*.jsonl
 # Python bytecode from the engagement scripts' tests
 __pycache__/
 *.pyc
+
+# Omarchy's symlinks into /usr/share/omarchy (Linux-only, managed by Omarchy)
+pi/agent/extensions/omarchy
+pi/agent/skills/omarchy
+pi/agent/skills/omarchy-*
