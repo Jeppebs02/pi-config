@@ -9,6 +9,10 @@ pi/agent/mcp.json
 pi/agent/sessions/
 pi/agent/trust.json
 
+# Mission records from the orchestration extension: keyed by a hash of the local
+# project path, per-machine and per-session — not shared across clones
+pi/agent/missions/
+
 # Pi-managed helper binaries (ripgrep, fd) — re-downloaded by pi, arch-specific
 pi/agent/bin/
 
