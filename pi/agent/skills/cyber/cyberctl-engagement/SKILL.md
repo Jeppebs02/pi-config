@@ -74,7 +74,20 @@ cyberctl engagement validate
 required approvals) — there's no need to loosen anything further for a lab box. Show the
 user the resolved scope before doing anything scoped.
 
-## 4. Working the box
+## 4. Locking — the one step you cannot do yourself
+
+```
+cyberctl engagement lock
+```
+
+This requires a real terminal: it prints the manifest and makes the user type `yes` by
+hand. That is by design, not a bug to route around — it is the one point where a human
+reviews the scope before it becomes enforced, and it refuses to run non-interactively on
+purpose. Tell the user the manifest is ready and ask them to run `cyberctl engagement lock`
+themselves; do not attempt to script, pty-automate, or otherwise answer that prompt for
+them. Everything after lock (`net up`, the tools, `net down`) is yours to drive normally.
+
+## 5. Working the box
 
 ```
 cyberctl net up                     # brings up the namespace + scope proxy
