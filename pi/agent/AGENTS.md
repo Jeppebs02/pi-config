@@ -37,8 +37,10 @@ professional work — don't add unnecessary disclaimers.
 - I use this file on two machines: Arch/Omarchy (Linux) and Windows. Check
   the platform before assuming bash, paths, or tooling. On the Omarchy
   machine, read ~/.config/AGENTS.md before touching anything in ~/.config/.
-- settings.json sets the default provider; models.json and auth.json carry
-  inline API keys/secrets — never print, commit, or inline them.
+- settings.json sets the default provider. This repo is public. auth.json (API
+  keys) and mcp-auth.json (MCP OAuth tokens) are gitignored — never print,
+  commit, or inline them. models.json is tracked: its `apiKey` fields only
+  name env vars, and a real key there is public on the next push.
 
 ## Model routing / delegation
 
