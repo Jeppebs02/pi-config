@@ -32,7 +32,13 @@ professional work — don't add unnecessary disclaimers.
 
 ## Environment
 
-- Homelab context: fetch http://network.info/llms.txt (network map, machines, SSH creds) when homelab/infra context is needed. Repo: Documents/GitHub/NetworkInfo (private; deploy = PR to master).
+- Homelab context: read `Documents/GitHub/NetworkInfo/llms.txt` locally (pull
+  first) when homelab/infra context is needed: network map, machines, SSH
+  creds. `http://network.info/llms.txt` is that same file served by the
+  homelab, but the name only resolves to it from the LAN/VPN while OPNsense's
+  DNS override is up (Proxmox on); from the public internet `network.info` is
+  an unrelated parked domain. Repo: Documents/GitHub/NetworkInfo (private;
+  deploy = PR to master).
 - When interacting with Cloudflare, use the cf CLI unless the project has a Wrangler configuration file.
 - I use this file on two machines: Arch/Omarchy (Linux) and Windows. Check
   the platform before assuming bash, paths, or tooling. On the Omarchy
