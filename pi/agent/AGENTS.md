@@ -59,4 +59,5 @@ professional work — don't add unnecessary disclaimers.
   relevant file paths in the task — the subagent has isolated context and
   cannot see this conversation.
 - Client/engagement data must never go to DeepSeek's first-party API (the
-  `deepseek` provider). Route DeepSeek-model work through `deepinfra` only.
+  `deepseek` provider). Route DeepSeek-model work through `deepinfra` or
+  `abliteration` only.
