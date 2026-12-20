@@ -198,7 +198,10 @@ DeepSeek's first-party API (engagement rule: client data never goes to
   under `"deepinfra"` (same flow as yunwu above).
 - Model: `deepseek-ai/DeepSeek-V4.1-Flash-1017` — "DeepSeek V4.1 Flash 1017
   (DeepInfra)", reasoning, text+image, 1,048,576 ctx, 393,216 max out.
-- Cost (USD / 1M tokens): in 0.14, out 0.42, cacheRead 0.004, cacheWrite 0.
+- Model: `deepseek-ai/DeepSeek-V4.1-Flash-1214` — "DeepSeek V4.1 Flash 1214
+  (DeepInfra)", same shape and cost; adds parallel tool calling.
+- Cost (USD / 1M tokens, both): in 0.098, out 0.294, cacheRead 0.003, cacheWrite 0
+  (DeepInfra promo, 51% off list).
 - Referenced as `deepinfra/deepseek-ai/DeepSeek-V4.1-Flash-1017` — the model id
   contains a slash; pi splits the provider prefix longest-first, so the full
   string resolves correctly (e.g. `pi --list-models deepinfra`).

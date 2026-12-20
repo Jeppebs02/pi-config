@@ -32,7 +32,16 @@
           "input": ["text", "image"],
           "contextWindow": 1048576,
           "maxTokens": 393216,
-          "cost": { "input": 0.14, "output": 0.42, "cacheRead": 0.004, "cacheWrite": 0 }
+          "cost": { "input": 0.098, "output": 0.294, "cacheRead": 0.003, "cacheWrite": 0 }
+        },
+        {
+          "id": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+          "name": "DeepSeek V4.1 Flash 1214 (DeepInfra)",
+          "reasoning": true,
+          "input": ["text", "image"],
+          "contextWindow": 1048576,
+          "maxTokens": 393216,
+          "cost": { "input": 0.098, "output": 0.294, "cacheRead": 0.003, "cacheWrite": 0 }
         }
       ]
     },
