@@ -20,7 +20,8 @@
     "moonshotai/kimi-k3",
     "abliteration/abliterated-model-large-v2",
     "abliteration/abliterated-model",
-    "abliteration/abliterated-model-large-flash"
+    "abliteration/abliterated-model-large-flash",
+    "abliteration/abliterated-model-large-flash-v2"
   ],
   "defaultProjectTrust": "ask",
   "packages": [

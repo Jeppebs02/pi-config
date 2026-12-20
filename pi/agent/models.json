@@ -88,6 +88,15 @@
           "contextWindow": 1048576,
           "maxTokens": 262144,
           "cost": { "input": 1, "output": 2, "cacheRead": 0.1, "cacheWrite": 1 }
+        },
+        {
+          "id": "abliterated-model-large-flash-v2",
+          "name": "Abliterated Large Flash V2",
+          "reasoning": true,
+          "input": ["text", "image"],
+          "contextWindow": 1048576,
+          "maxTokens": 262144,
+          "cost": { "input": 1, "output": 2, "cacheRead": 0.1, "cacheWrite": 1 }
         }
       ]
     }

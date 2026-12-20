@@ -1,7 +1,7 @@
 ---
 name: cyber
 description: Hard offensive security work — exploit development, binary RE, vulnerability research, AD attack paths, privesc chains. Use for CTF/HTB lab or contracted engagement tasks that go beyond routine recon and scripting.
-model: deepinfra/deepseek-ai/DeepSeek-V4.1-Flash-1017
+model: abliteration/abliterated-model-large-flash-v2
 thinking: high
 tools: read, grep, find, bash, edit, write
 systemPromptMode: append
