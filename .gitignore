@@ -66,3 +66,8 @@ __pycache__/
 pi/agent/extensions/omarchy
 pi/agent/skills/omarchy
 pi/agent/skills/omarchy-*
+
+# Pi crash log and repo-local agent files, per-machine
+pi/agent/crashes.json
+/.pi/
+/AGENTS.md
