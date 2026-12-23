@@ -68,6 +68,26 @@ else
   echo "Linked $MCP_JSON -> mcp.linux.json"
 fi
 
+# Share selected skills with other agents: ~/.agents/skills (Codex and others)
+# and ~/.claude/skills (Claude Code). Paths are relative to pi/agent/skills.
+SHARED_SKILLS=(
+  hardware/proxmark
+  homelab-stack-update
+  stop-slop
+)
+for skill in "${SHARED_SKILLS[@]}"; do
+  for dir in "$HOME/.agents/skills" "$HOME/.claude/skills"; do
+    link="$dir/$(basename "$skill")"
+    if [ -e "$link" ] && [ ! -L "$link" ]; then
+      echo "Note: $link exists and is not a symlink — leaving it alone." >&2
+      continue
+    fi
+    mkdir -p "$dir"
+    ln -sfn "$SRC/agent/skills/$skill" "$link"
+    echo "Linked $link"
+  done
+done
+
 # PI Dashboard rewrites a machine-local absolute path into pi/agent/settings.json's
 # packages list on every machine; it must never be committed. Configure the
 # clean filter that strips it (see .gitattributes + filters/).
