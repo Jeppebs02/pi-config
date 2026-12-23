@@ -72,6 +72,15 @@
       },
       "models": [
         {
+          "id": "arlen-1",
+          "name": "Arlen 1",
+          "reasoning": true,
+          "input": ["text", "image"],
+          "contextWindow": 1048576,
+          "maxTokens": 1048576,
+          "cost": { "input": 3, "output": 10, "cacheRead": 0.3, "cacheWrite": 3 }
+        },
+        {
           "id": "abliterated-model-large-v2",
           "name": "Abliterated Model Large V2",
           "reasoning": true,
